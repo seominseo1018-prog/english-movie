@@ -1,0 +1,170 @@
+import type { ExpressionItem, FilmStyleId, PaletteId, SceneConfig } from '../types';
+
+export const SAMPLE_EXPRESSIONS: ExpressionItem[] = [
+  {
+    id: 'exp-1',
+    expression: 'I totally messed up.',
+    koreanMeaning: '완전히 망쳤어.',
+    movie: 'Inside out 2',
+  },
+  {
+    id: 'exp-2',
+    expression: 'I’ve got butterflies about the interview',
+    koreanMeaning: '면접 때문에 너무 긴장돼.',
+    movie: 'Inside out 2',
+  },
+  {
+    id: 'exp-3',
+    expression: 'adversity',
+    koreanMeaning: '역경, 고난',
+    movie: 'Minari',
+  },
+  {
+    id: 'exp-4',
+    expression: 'Surreal',
+    koreanMeaning: '초현실적인, 믿기지 않는',
+    movie: 'Notting Hill',
+  },
+  {
+    id: 'exp-5',
+    expression: 'I can’t stop smiling',
+    koreanMeaning: '웃음이 멈추질 않아.',
+    movie: 'Inside out 2',
+  },
+];
+
+export const SAMPLE_SCENE: SceneConfig = {
+  place: 'University hallway and interview room',
+  characters: 'Jiwoo (a university senior) and a kind interviewer',
+  situation:
+    '0-7s Hook: Tripping and falling down in the interview room, shocked and embarrassed. 7-15s Problem: Waiting nervously in the hallway right before the interview, taking a deep breath. 15-23s Turn: Stumbling while introducing herself, then standing back up with confidence to overcome adversity. 23-30s Close: Reading the acceptance message on her phone screen in disbelief and bursting into a happy smile.',
+  style: '2d-animation',
+  palette: 'sage-cream',
+  protagonistName: 'Jiwoo',
+  outfitDescription: 'Cream knit sweater, navy jacket, dark trousers',
+};
+
+export interface StyleOption {
+  id: FilmStyleId;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+}
+
+export const STYLE_OPTIONS: StyleOption[] = [
+  {
+    id: '2d-animation',
+    title: '2D Animation',
+    subtitle: 'Crisp hand-drawn outlines and soft cel shading',
+    imageUrl: '/src/assets/images/style_2d_animation_1795581774699.jpg',
+  },
+  {
+    id: 'clay',
+    title: 'Clay',
+    subtitle: 'Handcrafted stop-motion texture and warm studio light',
+    imageUrl: '/src/assets/images/style_claymation_1795581775519.jpg',
+  },
+  {
+    id: 'watercolor',
+    title: 'Watercolor',
+    subtitle: 'Delicate ink strokes and translucent cotton-paper washes',
+    imageUrl: '/src/assets/images/style_watercolor_1795581776620.jpg',
+  },
+  {
+    id: 'live-action',
+    title: 'Live-Action Style',
+    subtitle: 'Natural 35mm slice-of-life film grain and soft bokeh',
+    imageUrl: '/src/assets/images/style_live_action_1795581775884.jpg',
+  },
+];
+
+export interface PalettePreset {
+  id: PaletteId;
+  name: string;
+  outfitSummary: string;
+  wallTop: string;
+  wallBottom: string;
+  floor: string;
+  wood: string;
+  jacket: string;
+  sweater: string;
+  trousers: string;
+  hair: string;
+  skin: string;
+  accent: string;
+  sky: string;
+}
+
+export const PALETTE_OPTIONS: PalettePreset[] = [
+  {
+    id: 'sage-cream',
+    name: 'Sage & Cream',
+    outfitSummary: 'Cream knit sweater · Navy jacket',
+    wallTop: '#F3EFE6',
+    wallBottom: '#B8C9BA',
+    floor: '#D8B994',
+    wood: '#8C6239',
+    jacket: '#2B4162',
+    sweater: '#F5EFE0',
+    trousers: '#333C4A',
+    hair: '#262328',
+    skin: '#F4CEB4',
+    accent: '#3B6E5C',
+    sky: '#CFE4EC',
+  },
+  {
+    id: 'navy-oat',
+    name: 'Oat & Slate',
+    outfitSummary: 'Oat cardigan · Soft slate trousers',
+    wallTop: '#F5F2EC',
+    wallBottom: '#C8CED6',
+    floor: '#DFC7A9',
+    wood: '#7C5D46',
+    jacket: '#3E566E',
+    sweater: '#EFE6D5',
+    trousers: '#2D3440',
+    hair: '#232024',
+    skin: '#F2CBB0',
+    accent: '#4F6D8A',
+    sky: '#D8E3EE',
+  },
+  {
+    id: 'terracotta-linen',
+    name: 'Warm Linen',
+    outfitSummary: 'Linen shirt · Warm clay cardigan',
+    wallTop: '#F7F1E8',
+    wallBottom: '#DEC4B0',
+    floor: '#D7B08A',
+    wood: '#7D5137',
+    jacket: '#9E5A47',
+    sweater: '#FAF4EB',
+    trousers: '#3E3A37',
+    hair: '#282220',
+    skin: '#F3CAAE',
+    accent: '#B4654A',
+    sky: '#EBDCCB',
+  },
+  {
+    id: 'lavender-slate',
+    name: 'Dusk Mist',
+    outfitSummary: 'Ivory turtleneck · Muted plum coat',
+    wallTop: '#F3F1F6',
+    wallBottom: '#C9C4D6',
+    floor: '#D5C3AE',
+    wood: '#6E5954',
+    jacket: '#524966',
+    sweater: '#F7F4F0',
+    trousers: '#30323D',
+    hair: '#221F26',
+    skin: '#F4CEB6',
+    accent: '#63587A',
+    sky: '#DFDBE9',
+  },
+];
+
+export const PLACE_SUGGESTIONS = [
+  'University hallway and interview room',
+  'Sunlit campus courtyard and bench',
+  'Quiet study cafe near campus',
+  'University library reading room',
+];
