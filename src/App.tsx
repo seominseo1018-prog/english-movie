@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pin } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExpressionsStep } from './components/ExpressionsStep';
 import { FinalStep } from './components/FinalStep';
 import { SceneStyleStep } from './components/SceneStyleStep';
@@ -13,10 +14,20 @@ import type {
   BeatAudioClip,
   BeatId,
   ExpressionItem,
+  PinnedFilmRecord,
   SceneConfig,
   StepId,
   StoryboardBeat,
 } from './types';
+import {
+  clearPinnedFilmLocal,
+  clearPinnedFilmRemote,
+  loadPinnedFilmLocal,
+  loadPinnedFilmRemote,
+  savePinnedFilmLocal,
+  savePinnedFilmRemote,
+} from './utils/filmStorage';
+import { safeFetchJson } from './utils/apiClient';
 import { compile30SecondVideo } from './utils/videoCompiler';
 
 const STEP_LABELS: { id: StepId; label: string }[] = [
@@ -48,7 +59,26 @@ export default function App() {
   const [creditName, setCreditName] = useState('Minseo Seo');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const [pinnedFilm, setPinnedFilm] = useState<PinnedFilmRecord | null>(null);
+  const [isHydratingPinned, setIsHydratingPinned] = useState(true);
+  const [isSavingPin, setIsSavingPin] = useState(false);
+  const [isTranslatingKorean, setIsTranslatingKorean] = useState(false);
+  const [isBgmEnabled, setIsBgmEnabled] = useState(true);
+  const [compiledHasBgm, setCompiledHasBgm] = useState(false);
+
   const compiledUrlRef = useRef<string | null>(null);
+  const compiledBlobRef = useRef<Blob | null>(null);
+  const translatingRef = useRef(false);
+  const beatsRef = useRef<StoryboardBeat[]>([]);
+  const pinnedFilmRef = useRef<PinnedFilmRecord | null>(null);
+
+  useEffect(() => {
+    beatsRef.current = beats;
+  }, [beats]);
+
+  useEffect(() => {
+    pinnedFilmRef.current = pinnedFilm;
+  }, [pinnedFilm]);
 
   useEffect(() => {
     return () => {
@@ -63,11 +93,157 @@ export default function App() {
       URL.revokeObjectURL(compiledUrlRef.current);
       compiledUrlRef.current = null;
     }
+    compiledBlobRef.current = null;
     setCompiledVideoUrl(null);
   }, []);
 
+  const applyFilmRecord = useCallback(
+    (record: PinnedFilmRecord) => {
+      clearCompiledVideo();
+      setExpressions(record.expressions);
+      setScene(record.scene);
+      setBeats(record.beats);
+      setClips(record.clips);
+      setCreditName(record.creditName || 'Minseo Seo');
+      setCompiledMimeType(record.compiledMimeType || 'video/webm');
+      if (record.compiledBlob) {
+        const blobUrl = URL.createObjectURL(record.compiledBlob);
+        compiledBlobRef.current = record.compiledBlob;
+        compiledUrlRef.current = blobUrl;
+        setCompiledVideoUrl(blobUrl);
+        setCompiledHasBgm(Boolean(record.hasBgm));
+      } else {
+        setCompiledHasBgm(false);
+      }
+      setMaxUnlockedStep(5);
+      setStep(5);
+      setErrorMessage(null);
+    },
+    [clearCompiledVideo],
+  );
+
+  const ensureKoreanTranslations = useCallback(
+    async (
+      targetBeats?: StoryboardBeat[],
+      pinRecordOverride?: PinnedFilmRecord | null,
+    ) => {
+      const sourceBeats = targetBeats ?? beatsRef.current;
+      if (sourceBeats.length === 0 || translatingRef.current) return;
+
+      const missing = sourceBeats.filter(
+        (b) => b.subtitles.trim().length > 0 && !b.koreanTranslation?.trim(),
+      );
+      if (missing.length === 0) return;
+
+      translatingRef.current = true;
+      setIsTranslatingKorean(true);
+      try {
+        const data = await safeFetchJson<{ translations: Record<string, string> }>(
+          '/api/storyboard/translate-korean',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              beats: missing.map((b) => ({ id: b.id, subtitles: b.subtitles })),
+            }),
+          },
+          'Could not translate English subtitles into Korean.',
+        );
+
+        const translations = data.translations || {};
+        if (Object.keys(translations).length === 0) return;
+
+        const applyTranslations = (list: StoryboardBeat[]) =>
+          list.map((b) =>
+            translations[b.id]
+              ? { ...b, koreanTranslation: translations[b.id] }
+              : b,
+          );
+
+        setBeats((prev) => applyTranslations(prev));
+
+        const basePinned = pinRecordOverride ?? pinnedFilmRef.current;
+        if (basePinned && basePinned.beats.length > 0) {
+          const updatedRecord: PinnedFilmRecord = {
+            ...basePinned,
+            beats: applyTranslations(basePinned.beats),
+          };
+          setPinnedFilm(updatedRecord);
+          await savePinnedFilmLocal(updatedRecord);
+          try {
+            await savePinnedFilmRemote(updatedRecord);
+          } catch (syncErr) {
+            console.warn('Could not sync Korean translations to remote pin:', syncErr);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not translate English subtitles into Korean:', err);
+      } finally {
+        translatingRef.current = false;
+        setIsTranslatingKorean(false);
+      }
+    },
+    [],
+  );
+
+  // Restore saved & pinned film on launch so it stays fixed across refreshes
+  useEffect(() => {
+    let cancelled = false;
+    async function hydratePinned() {
+      try {
+        let record = await loadPinnedFilmLocal();
+        if (!record) {
+          record = await loadPinnedFilmRemote();
+          if (record) {
+            await savePinnedFilmLocal(record);
+          }
+        }
+        if (!cancelled && record && record.beats.length > 0) {
+          setPinnedFilm(record);
+          applyFilmRecord(record);
+          if (record.beats.some((b) => b.subtitles.trim() && !b.koreanTranslation?.trim())) {
+            void ensureKoreanTranslations(record.beats, record);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not restore pinned film:', err);
+      } finally {
+        if (!cancelled) {
+          setIsHydratingPinned(false);
+        }
+      }
+    }
+    hydratePinned();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyFilmRecord, ensureKoreanTranslations]);
+
   const activePalette =
     PALETTE_OPTIONS.find((p) => p.id === scene.palette) || PALETTE_OPTIONS[0];
+
+  const currentFilmSignature = useMemo(() => {
+    return JSON.stringify({
+      beats: beats.map((b) => ({ id: b.id, subtitles: b.subtitles, sceneDescription: b.sceneDescription })),
+      style: scene.style,
+      palette: scene.palette,
+      clipsCount: clips.length,
+    });
+  }, [beats, scene.style, scene.palette, clips.length]);
+
+  const pinnedFilmSignature = useMemo(() => {
+    if (!pinnedFilm) return '';
+    return JSON.stringify({
+      beats: pinnedFilm.beats.map((b) => ({ id: b.id, subtitles: b.subtitles, sceneDescription: b.sceneDescription })),
+      style: pinnedFilm.scene.style,
+      palette: pinnedFilm.scene.palette,
+      clipsCount: pinnedFilm.clips.length,
+    });
+  }, [pinnedFilm]);
+
+  const isCurrentFilmPinned = Boolean(
+    pinnedFilm && beats.length > 0 && currentFilmSignature === pinnedFilmSignature,
+  );
 
   const handleLoadSample = () => {
     setExpressions(SAMPLE_EXPRESSIONS.map((e) => ({ ...e })));
@@ -85,15 +261,15 @@ export default function App() {
       const validExpressions = expressions.filter(
         (e) => e.expression.trim().length > 0 && e.movie.trim().length > 0,
       );
-      const resp = await fetch('/api/storyboard/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expressions: validExpressions, scene }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Could not generate storyboard.');
-      }
+      const data = await safeFetchJson<{ beats: StoryboardBeat[] }>(
+        '/api/storyboard/generate',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expressions: validExpressions, scene }),
+        },
+        'Could not generate storyboard.',
+      );
       setBeats(data.beats);
       setClips([]);
       clearCompiledVideo();
@@ -109,7 +285,18 @@ export default function App() {
 
   const handleUpdateBeat = (beatId: BeatId, patch: Partial<StoryboardBeat>) => {
     setBeats((prev) =>
-      prev.map((b) => (b.id === beatId ? { ...b, ...patch } : b)),
+      prev.map((b) => {
+        if (b.id !== beatId) return b;
+        const next: StoryboardBeat = { ...b, ...patch };
+        if (
+          patch.subtitles !== undefined &&
+          patch.subtitles !== b.subtitles &&
+          patch.koreanTranslation === undefined
+        ) {
+          next.koreanTranslation = undefined;
+        }
+        return next;
+      }),
     );
     setClips([]);
     clearCompiledVideo();
@@ -136,6 +323,7 @@ export default function App() {
         sceneDescription: source.sceneDescription,
         englishLines: source.englishLines,
         subtitles: source.subtitles,
+        koreanTranslation: source.koreanTranslation,
         usedExpressions: source.usedExpressions,
         visualCue: source.visualCue,
       });
@@ -154,20 +342,20 @@ export default function App() {
       const validExpressions = expressions.filter(
         (e) => e.expression.trim().length > 0 && e.movie.trim().length > 0,
       );
-      const resp = await fetch('/api/storyboard/regenerate-beat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          beatId,
-          expressions: validExpressions,
-          scene,
-          allBeats: beats,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Failed to regenerate beat.');
-      }
+      const data = await safeFetchJson<{ beat: StoryboardBeat }>(
+        '/api/storyboard/regenerate-beat',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            beatId,
+            expressions: validExpressions,
+            scene,
+            allBeats: beats,
+          }),
+        },
+        'Failed to regenerate beat.',
+      );
       setBeats((prev) =>
         prev.map((b) => (b.id === beatId ? data.beat : b)),
       );
@@ -202,20 +390,20 @@ export default function App() {
             `Recording ${beat.label} voice (${i + 1} of ${beats.length})...`,
           );
 
-          const resp = await fetch('/api/tts/beat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              beatId: beat.id,
-              englishLines: beat.englishLines,
-              subtitles: beat.subtitles,
-              protagonistName: scene.protagonistName,
-            }),
-          });
-          const data = await resp.json();
-          if (!resp.ok) {
-            throw new Error(data.error || `Voice failed for ${beat.label}.`);
-          }
+          const data = await safeFetchJson<{ audioDataUrl: string }>(
+            '/api/tts/beat',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                beatId: beat.id,
+                englishLines: beat.englishLines,
+                subtitles: beat.subtitles,
+                protagonistName: scene.protagonistName,
+              }),
+            },
+            `Voice failed for ${beat.label}.`,
+          );
 
           currentClips.set(beat.id, {
             beatId: beat.id,
@@ -243,10 +431,84 @@ export default function App() {
     setStep(4);
     setMaxUnlockedStep((prev) => (prev < 4 ? 4 : prev));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    void ensureKoreanTranslations(beats);
     if (clips.length !== beats.length) {
       await generateAllBeatVoices(false);
     }
   };
+
+  const persistPinRecord = useCallback(
+    async (overrideBlob?: Blob | null, overrideMime?: string, overrideHasBgm?: boolean) => {
+      const hasVideoBlob = Boolean(
+        overrideBlob !== undefined ? overrideBlob : compiledBlobRef.current,
+      );
+      const record: PinnedFilmRecord = {
+        id: `film-${Date.now()}`,
+        pinnedAt: new Date().toISOString(),
+        expressions,
+        scene,
+        beats,
+        clips,
+        creditName: creditName || 'Minseo Seo',
+        compiledMimeType: overrideMime || compiledMimeType || 'video/webm',
+        compiledBlob: overrideBlob !== undefined ? overrideBlob : compiledBlobRef.current,
+        hasServerVideo: hasVideoBlob,
+        hasBgm:
+          overrideHasBgm !== undefined
+            ? overrideHasBgm
+            : hasVideoBlob
+              ? compiledHasBgm
+              : undefined,
+      };
+      await savePinnedFilmLocal(record);
+      try {
+        await savePinnedFilmRemote(record);
+      } catch (err) {
+        console.warn('Server pin sync skipped, local IndexedDB pin saved:', err);
+      }
+      setPinnedFilm(record);
+      return record;
+    },
+    [expressions, scene, beats, clips, creditName, compiledMimeType, compiledHasBgm],
+  );
+
+  const handlePinFilm = useCallback(
+    async (goToFinalAfter = false) => {
+      if (beats.length === 0 || clips.length === 0) return;
+      setErrorMessage(null);
+      setIsSavingPin(true);
+      try {
+        await persistPinRecord();
+        setMaxUnlockedStep(5);
+        if (goToFinalAfter) {
+          setStep(5);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Could not save and pin this film.');
+      } finally {
+        setIsSavingPin(false);
+      }
+    },
+    [beats.length, clips.length, persistPinRecord],
+  );
+
+  const handleUnpinFilm = useCallback(async () => {
+    setIsSavingPin(true);
+    try {
+      await clearPinnedFilmLocal();
+      await clearPinnedFilmRemote();
+      setPinnedFilm(null);
+    } finally {
+      setIsSavingPin(false);
+    }
+  }, []);
+
+  const handleOpenPinnedFilm = useCallback(() => {
+    if (!pinnedFilm) return;
+    applyFilmRecord(pinnedFilm);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [pinnedFilm, applyFilmRecord]);
 
   const handleCompileVideo = async (goToFinalAfter = false) => {
     if (clips.length === 0) return;
@@ -262,12 +524,20 @@ export default function App() {
         palette: activePalette,
         clips,
         creditName: creditName || 'Minseo Seo',
+        includeBgm: isBgmEnabled,
         onProgress: (sec) => setCompileProgressSec(sec),
       });
+      compiledBlobRef.current = result.blob;
       compiledUrlRef.current = result.url;
       setCompiledVideoUrl(result.url);
       setCompiledMimeType(result.mimeType);
+      setCompiledHasBgm(isBgmEnabled);
       setMaxUnlockedStep(5);
+
+      if (isCurrentFilmPinned) {
+        await persistPinRecord(result.blob, result.mimeType, isBgmEnabled);
+      }
+
       if (goToFinalAfter) {
         setStep(5);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -332,34 +602,60 @@ export default function App() {
             })}
           </nav>
 
-          <button
-            type="button"
-            disabled={isGeneratingStoryboard || isCompilingVideo}
-            onClick={handleStartNewFilm}
-            className="hidden sm:inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#DDD7CB] bg-white px-4 py-1.5 text-sm font-semibold text-[#1F2933] transition-colors hover:bg-[#EFECE4] disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            New Film
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {pinnedFilm && (
+              <button
+                type="button"
+                disabled={isGeneratingStoryboard || isCompilingVideo}
+                onClick={handleOpenPinnedFilm}
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-sm font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                  isCurrentFilmPinned && step === 5
+                    ? 'border-[#2F6B57]/40 bg-[#E8F1ED] text-[#1F4E3F]'
+                    : 'border-[#DDD7CB] bg-white text-[#1F2933] hover:bg-[#EFECE4]'
+                }`}
+              >
+                <Pin className="h-3.5 w-3.5" />
+                <span>Pinned Film</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={isGeneratingStoryboard || isCompilingVideo}
+              onClick={handleStartNewFilm}
+              className="hidden sm:inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#DDD7CB] bg-white px-4 py-1.5 text-sm font-semibold text-[#1F2933] transition-colors hover:bg-[#EFECE4] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              New Film
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
-        {step === 1 && (
-          <ExpressionsStep
-            expressions={expressions}
-            onChange={(next) => {
-              setExpressions(next);
-              setErrorMessage(null);
-            }}
-            onLoadSample={handleLoadSample}
-            onNext={() => {
-              setMaxUnlockedStep((prev) => (prev < 2 ? 2 : prev));
-              setStep(2);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        )}
+        {isHydratingPinned ? (
+          <div className="py-20 text-center text-base text-[#52606D]">
+            Loading your studio...
+          </div>
+        ) : (
+          <>
+            {step === 1 && (
+              <ExpressionsStep
+                expressions={expressions}
+                hasPinnedFilm={Boolean(pinnedFilm)}
+                onOpenPinnedFilm={handleOpenPinnedFilm}
+                onChange={(next) => {
+                  setExpressions(next);
+                  setErrorMessage(null);
+                }}
+                onLoadSample={handleLoadSample}
+                onNext={() => {
+                  setMaxUnlockedStep((prev) => (prev < 2 ? 2 : prev));
+                  setStep(2);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            )}
 
         {step === 2 && (
           <SceneStyleStep
@@ -398,6 +694,7 @@ export default function App() {
         {step === 4 && beats.length > 0 && (
           <VideoStep
             beats={beats}
+            expressions={expressions}
             scene={scene}
             palette={activePalette}
             clips={clips}
@@ -406,11 +703,17 @@ export default function App() {
             audioProgressLabel={audioProgressLabel}
             isCompilingVideo={isCompilingVideo}
             compileProgressSec={compileProgressSec}
+            isSavingPin={isSavingPin}
+            isTranslatingKorean={isTranslatingKorean}
+            isBgmEnabled={isBgmEnabled}
             errorMessage={errorMessage}
+            onToggleBgm={setIsBgmEnabled}
+            onRequestKoreanTranslation={() => void ensureKoreanTranslations()}
             onRegenerateVoices={() =>
               generateAllBeatVoices(clips.length === beats.length)
             }
             onCompileAndFinish={() => handleCompileVideo(true)}
+            onPinAndFinish={() => handlePinFilm(true)}
             onGoFinalDirectly={() => {
               setMaxUnlockedStep(5);
               setStep(5);
@@ -435,14 +738,26 @@ export default function App() {
             isCompilingVideo={isCompilingVideo}
             compileProgressSec={compileProgressSec}
             creditName={creditName}
+            isCurrentFilmPinned={isCurrentFilmPinned}
+            isSavingPin={isSavingPin}
+            isTranslatingKorean={isTranslatingKorean}
+            isBgmEnabled={isBgmEnabled}
+            compiledHasBgm={compiledHasBgm}
+            pinnedAt={pinnedFilm?.pinnedAt || null}
+            onToggleBgm={setIsBgmEnabled}
+            onRequestKoreanTranslation={() => void ensureKoreanTranslations()}
             onChangeCreditName={setCreditName}
             onCompileVideo={() => handleCompileVideo(false)}
+            onPinFilm={() => handlePinFilm(false)}
+            onUnpinFilm={handleUnpinFilm}
             onBack={() => {
               setStep(4);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onStartNewFilm={handleStartNewFilm}
           />
+        )}
+          </>
         )}
       </main>
 

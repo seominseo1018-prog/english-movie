@@ -1,5 +1,7 @@
 import type { ExpressionItem, FilmStyleId, PaletteId, SceneConfig } from '../types';
 
+export const COVER_IMAGE_URL = '/src/assets/images/adversity_cover_1796113071275.jpg';
+
 export const SAMPLE_EXPRESSIONS: ExpressionItem[] = [
   {
     id: 'exp-1',

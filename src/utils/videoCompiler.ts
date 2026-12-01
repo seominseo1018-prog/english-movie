@@ -1,6 +1,7 @@
 import type { PalettePreset } from '../constants/presets';
 import type { BeatAudioClip, BeatId, SceneConfig, StoryboardBeat } from '../types';
-import { renderFilmFrame } from './filmRenderer';
+import { renderBackgroundMusicBuffer } from './bgmGenerator';
+import { getBeatVoiceStartOffset, loadCoverImage, renderFilmFrame } from './filmRenderer';
 
 function dataUrlToArrayBuffer(dataUrl: string): ArrayBuffer | null {
   const match = dataUrl.match(/^data:[^;]+;base64,(.+)$/);
@@ -53,6 +54,7 @@ export interface CompileVideoOptions {
   palette: PalettePreset;
   clips: BeatAudioClip[];
   creditName: string;
+  includeBgm?: boolean;
   onProgress: (currentSec: number) => void;
   abortSignal?: AbortSignal;
 }
@@ -63,6 +65,7 @@ export async function compile30SecondVideo({
   palette,
   clips,
   creditName,
+  includeBgm = true,
   onProgress,
   abortSignal,
 }: CompileVideoOptions): Promise<{ blob: Blob; url: string; mimeType: string }> {
@@ -81,12 +84,14 @@ export async function compile30SecondVideo({
     await audioCtx.resume();
   }
 
+  await loadCoverImage();
   const decodedBuffers = await decodeBeatAudioBuffers(audioCtx, clips);
   const beatAudioDurations: Partial<Record<BeatId, number>> = {};
   for (const beat of beats) {
     const buf = decodedBuffers[beat.id];
     if (buf) {
-      beatAudioDurations[beat.id] = Math.min(buf.duration, beat.durationSec - 0.35);
+      const offset = getBeatVoiceStartOffset(beat.id);
+      beatAudioDurations[beat.id] = Math.min(buf.duration, beat.durationSec - offset - 0.15);
     }
   }
 
@@ -117,20 +122,41 @@ export async function compile30SecondVideo({
   silentSource.connect(dest);
   silentSource.start(baseAudioTime);
 
-  // Schedule all 4 beat WAV clips onto the recording audio bus
+  // Schedule gentle unobtrusive background music onto the recording bus
   const scheduledSources: AudioBufferSourceNode[] = [silentSource];
+
+  if (includeBgm) {
+    try {
+      const bgmBuffer = await renderBackgroundMusicBuffer({
+        sampleRate: audioCtx.sampleRate,
+        beats,
+        beatAudioDurations,
+      });
+      const bgmSource = audioCtx.createBufferSource();
+      bgmSource.buffer = bgmBuffer;
+      const bgmGain = audioCtx.createGain();
+      bgmGain.gain.value = 1;
+      bgmSource.connect(bgmGain);
+      bgmGain.connect(dest);
+      bgmSource.start(baseAudioTime);
+      scheduledSources.push(bgmSource);
+    } catch (bgmErr) {
+      console.warn('Could not synthesize BGM for video export:', bgmErr);
+    }
+  }
 
   for (const beat of beats) {
     const buf = decodedBuffers[beat.id];
     if (!buf) continue;
     const src = audioCtx.createBufferSource();
     src.buffer = buf;
-    const maxPlayWindow = beat.durationSec - 0.35;
+    const offset = getBeatVoiceStartOffset(beat.id);
+    const maxPlayWindow = beat.durationSec - offset - 0.15;
     if (buf.duration > maxPlayWindow && maxPlayWindow > 1) {
       src.playbackRate.value = Math.min(1.35, buf.duration / maxPlayWindow);
     }
     src.connect(dest);
-    src.start(baseAudioTime + beat.startSec + 0.25);
+    src.start(baseAudioTime + beat.startSec + offset);
     scheduledSources.push(src);
   }
 
@@ -217,9 +243,9 @@ export function buildSrtContent(beats: StoryboardBeat[]): string {
     return `00:${mm}:${ss},${mmm}`;
   };
   return beats
-    .map(
-      (b, idx) =>
-        `${idx + 1}\n${fmt(b.startSec + 0.25)} --> ${fmt(b.endSec - 0.15)}\n${b.subtitles.trim()}\n`,
-    )
+    .map((b, idx) => {
+      const offset = getBeatVoiceStartOffset(b.id);
+      return `${idx + 1}\n${fmt(b.startSec + offset)} --> ${fmt(b.endSec - 0.15)}\n${b.subtitles.trim()}\n`;
+    })
     .join('\n');
 }

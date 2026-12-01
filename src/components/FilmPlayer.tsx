@@ -1,38 +1,80 @@
-import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import {
+  HelpCircle,
+  Languages,
+  Music,
+  Pause,
+  Play,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PalettePreset } from '../constants/presets';
-import type { BeatAudioClip, BeatId, SceneConfig, StoryboardBeat } from '../types';
-import { renderFilmFrame } from '../utils/filmRenderer';
+import type {
+  BeatAudioClip,
+  BeatId,
+  ExpressionItem,
+  SceneConfig,
+  StoryboardBeat,
+} from '../types';
+import { renderBackgroundMusicBuffer } from '../utils/bgmGenerator';
+import {
+  getBeatVoiceStartOffset,
+  loadCoverImage,
+  renderFilmFrame,
+} from '../utils/filmRenderer';
 import { decodeBeatAudioBuffers } from '../utils/videoCompiler';
+import { KoreanOverlay } from './KoreanOverlay';
 
 interface FilmPlayerProps {
   beats: StoryboardBeat[];
+  expressions?: ExpressionItem[];
   scene: SceneConfig;
   palette: PalettePreset;
   clips: BeatAudioClip[];
   creditName: string;
   initialTimeSec?: number;
+  isTranslatingKorean?: boolean;
+  isBgmEnabled?: boolean;
+  onToggleBgm?: (enabled: boolean) => void;
+  onRequestKoreanTranslation?: () => void;
+  onVideoEnded?: () => void;
+  onOpenQuiz?: () => void;
 }
 
 export function FilmPlayer({
   beats,
+  expressions = [],
   scene,
   palette,
   clips,
   creditName,
   initialTimeSec = 0,
+  isTranslatingKorean = false,
+  isBgmEnabled: controlledBgmEnabled,
+  onToggleBgm,
+  onRequestKoreanTranslation,
+  onVideoEnded,
+  onOpenQuiz,
 }: FilmPlayerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const buffersRef = useRef<Partial<Record<BeatId, AudioBuffer>>>({});
+  const bgmBufferRef = useRef<AudioBuffer | null>(null);
   const durationsRef = useRef<Partial<Record<BeatId, number>>>({});
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const gainNodeRef = useRef<GainNode | null>(null);
+  const bgmGainRef = useRef<GainNode | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [localBgmEnabled, setLocalBgmEnabled] = useState(true);
+  const [showKoreanMeaning, setShowKoreanMeaning] = useState(false);
   const [currentTime, setCurrentTime] = useState(initialTimeSec);
   const [audioReady, setAudioReady] = useState(false);
+
+  const isBgmEnabled =
+    controlledBgmEnabled !== undefined ? controlledBgmEnabled : localBgmEnabled;
 
   const currentTimeRef = useRef(initialTimeSec);
   const isPlayingRef = useRef(false);
@@ -40,11 +82,10 @@ export function FilmPlayer({
   const playStartPerfRef = useRef<number>(0);
   const playOffsetRef = useRef<number>(0);
 
-  // Decode beat audio clips whenever clips change
+  // Decode beat audio clips & synthesize gentle BGM whenever clips or beats change
   useEffect(() => {
     let cancelled = false;
     async function loadAudio() {
-      if (clips.length === 0) return;
       try {
         const ctx = audioCtxRef.current || new AudioContext();
         audioCtxRef.current = ctx;
@@ -53,20 +94,37 @@ export function FilmPlayer({
           g.connect(ctx.destination);
           gainNodeRef.current = g;
         }
-        const decoded = await decodeBeatAudioBuffers(ctx, clips);
-        if (cancelled) return;
-        buffersRef.current = decoded;
-        const durs: Partial<Record<BeatId, number>> = {};
-        for (const b of beats) {
-          const buf = decoded[b.id];
-          if (buf) {
-            durs[b.id] = Math.min(buf.duration, b.durationSec - 0.35);
-          }
+        if (!bgmGainRef.current) {
+          const bg = ctx.createGain();
+          bg.connect(gainNodeRef.current);
+          bgmGainRef.current = bg;
         }
-        durationsRef.current = durs;
+
+        const durs: Partial<Record<BeatId, number>> = {};
+        if (clips.length > 0) {
+          const decoded = await decodeBeatAudioBuffers(ctx, clips);
+          if (cancelled) return;
+          buffersRef.current = decoded;
+          for (const b of beats) {
+            const buf = decoded[b.id];
+            if (buf) {
+              const offset = getBeatVoiceStartOffset(b.id);
+              durs[b.id] = Math.min(buf.duration, b.durationSec - offset - 0.15);
+            }
+          }
+          durationsRef.current = durs;
+        }
+
+        const bgmBuf = await renderBackgroundMusicBuffer({
+          sampleRate: ctx.sampleRate,
+          beats,
+          beatAudioDurations: durs,
+        });
+        if (cancelled) return;
+        bgmBufferRef.current = bgmBuf;
         setAudioReady(true);
       } catch (err) {
-        console.error('Failed to decode beat audio buffers:', err);
+        console.error('Failed to prepare film audio tracks:', err);
       }
     }
     loadAudio();
@@ -80,6 +138,12 @@ export function FilmPlayer({
       gainNodeRef.current.gain.value = isMuted ? 0 : 1;
     }
   }, [isMuted]);
+
+  useEffect(() => {
+    if (bgmGainRef.current) {
+      bgmGainRef.current.gain.value = isBgmEnabled ? 1 : 0;
+    }
+  }, [isBgmEnabled]);
 
   const stopAllAudio = useCallback(() => {
     for (const s of activeSourcesRef.current) {
@@ -113,9 +177,18 @@ export function FilmPlayer({
     [beats, scene, palette, creditName],
   );
 
-  // Redraw current frame whenever props change
+  // Redraw current frame whenever props or cover image finish loading
   useEffect(() => {
     drawAt(currentTimeRef.current);
+    let cancelled = false;
+    loadCoverImage().then((img) => {
+      if (!cancelled && img) {
+        drawAt(currentTimeRef.current);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [drawAt, audioReady]);
 
   const scheduleAudioFrom = useCallback(
@@ -123,16 +196,27 @@ export function FilmPlayer({
       stopAllAudio();
       const ctx = audioCtxRef.current;
       const gain = gainNodeRef.current;
+      const bgmGain = bgmGainRef.current;
       if (!ctx || !gain) return;
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
       const now = ctx.currentTime + 0.04;
+
+      if (bgmBufferRef.current && bgmGain && fromSec < bgmBufferRef.current.duration) {
+        const bgmSrc = ctx.createBufferSource();
+        bgmSrc.buffer = bgmBufferRef.current;
+        bgmSrc.connect(bgmGain);
+        bgmSrc.start(now, Math.max(0, fromSec));
+        activeSourcesRef.current.push(bgmSrc);
+      }
+
       for (const beat of beats) {
         const buf = buffersRef.current[beat.id];
         if (!buf) continue;
-        const voiceStart = beat.startSec + 0.25;
-        const maxWindow = beat.durationSec - 0.35;
+        const voiceOffset = getBeatVoiceStartOffset(beat.id);
+        const voiceStart = beat.startSec + voiceOffset;
+        const maxWindow = beat.durationSec - voiceOffset - 0.15;
         const rate = buf.duration > maxWindow && maxWindow > 1 ? Math.min(1.35, buf.duration / maxWindow) : 1;
         const voiceEnd = voiceStart + buf.duration / rate;
 
@@ -184,13 +268,14 @@ export function FilmPlayer({
 
         if (t >= 30) {
           pause();
+          onVideoEnded?.();
           return;
         }
         rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [drawAt, pause, scheduleAudioFrom],
+    [drawAt, pause, scheduleAudioFrom, onVideoEnded],
   );
 
   useEffect(() => {
@@ -216,12 +301,18 @@ export function FilmPlayer({
           height={720}
           className="block w-full aspect-video"
         />
+        <KoreanOverlay
+          beat={activeBeat}
+          expressions={expressions}
+          visible={showKoreanMeaning && currentTime >= 1.1}
+          isTranslating={isTranslatingKorean}
+        />
       </div>
 
       {/* Controls Bar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-[#E6E2D8] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => (isPlaying ? pause() : playFrom(currentTime))}
@@ -248,6 +339,57 @@ export function FilmPlayer({
             >
               {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </button>
+
+            <button
+              type="button"
+              aria-pressed={isBgmEnabled}
+              onClick={() => {
+                const next = !isBgmEnabled;
+                if (controlledBgmEnabled === undefined) {
+                  setLocalBgmEnabled(next);
+                }
+                onToggleBgm?.(next);
+              }}
+              className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm sm:text-base font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                isBgmEnabled
+                  ? 'border-[#2F6B57] bg-[#E8F1ED] text-[#1F4E3F]'
+                  : 'border-[#DDD7CB] bg-[#F8F6F1] text-[#1F2933] hover:bg-[#EFECE4]'
+              }`}
+            >
+              <Music className="h-4 w-4" />
+              <span>{isBgmEnabled ? '배경음악 ON' : '배경음악 OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={showKoreanMeaning}
+              onClick={() => {
+                const next = !showKoreanMeaning;
+                setShowKoreanMeaning(next);
+                if (next) {
+                  onRequestKoreanTranslation?.();
+                }
+              }}
+              className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm sm:text-base font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                showKoreanMeaning
+                  ? 'border-[#2F6B57] bg-[#E8F1ED] text-[#1F4E3F]'
+                  : 'border-[#DDD7CB] bg-[#F8F6F1] text-[#1F2933] hover:bg-[#EFECE4]'
+              }`}
+            >
+              <Languages className="h-4 w-4" />
+              <span>{showKoreanMeaning ? '한국어 해석 ON' : '한국어 해석 OFF'}</span>
+            </button>
+
+            {onOpenQuiz && (
+              <button
+                type="button"
+                onClick={onOpenQuiz}
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#DDD7CB] bg-[#F8F6F1] px-4 py-2 text-sm sm:text-base font-semibold text-[#1F2933] transition-colors hover:bg-[#EFECE4] whitespace-nowrap shrink-0"
+              >
+                <HelpCircle className="h-4 w-4" />
+                <span>표현 퀴즈</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 text-sm text-[#52606D] tabular-nums">

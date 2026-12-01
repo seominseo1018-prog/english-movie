@@ -146,3 +146,47 @@ export function validateInputExpressions(expressions: ExpressionItem[]): {
     isValid: hasEnoughExpressions && hasEnoughMovies,
   };
 }
+
+function normalizeForMatch(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.!?,"]+$/g, '')
+    .trim();
+}
+
+export function getBeatKoreanInterpretation(
+  beat: StoryboardBeat,
+  expressions: ExpressionItem[],
+): { matchedItems: ExpressionItem[]; fullTranslation?: string } {
+  const beatSource = `${beat.subtitles}\n${beat.englishLines}`
+    .toLowerCase()
+    .replace(/[’‘]/g, "'");
+  const usedNormSet = new Set(
+    (beat.usedExpressions || []).map((u) => normalizeForMatch(u)),
+  );
+
+  const matchedItems: ExpressionItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of expressions) {
+    const raw = item.expression.trim();
+    if (!raw) continue;
+    const norm = normalizeForMatch(raw);
+    if (
+      (norm && beatSource.includes(norm)) ||
+      usedNormSet.has(norm)
+    ) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        matchedItems.push(item);
+      }
+    }
+  }
+
+  return {
+    matchedItems,
+    fullTranslation: beat.koreanTranslation?.trim() || undefined,
+  };
+}
+

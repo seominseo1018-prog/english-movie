@@ -1,4 +1,4 @@
-import type { PalettePreset } from '../constants/presets';
+import { COVER_IMAGE_URL, type PalettePreset } from '../constants/presets';
 import type {
   BeatId,
   FilmStyleId,
@@ -8,6 +8,34 @@ import type {
   VisualLocation,
   VisualMood,
 } from '../types';
+
+let cachedCoverImg: HTMLImageElement | null = null;
+let coverLoadPromise: Promise<HTMLImageElement | null> | null = null;
+
+export function loadCoverImage(): Promise<HTMLImageElement | null> {
+  if (cachedCoverImg && cachedCoverImg.complete && cachedCoverImg.naturalWidth > 0) {
+    return Promise.resolve(cachedCoverImg);
+  }
+  if (coverLoadPromise) return coverLoadPromise;
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+
+  coverLoadPromise = new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      cachedCoverImg = img;
+      resolve(img);
+    };
+    img.onerror = () => {
+      resolve(null);
+    };
+    img.src = COVER_IMAGE_URL;
+  });
+  return coverLoadPromise;
+}
+
+export function getBeatVoiceStartOffset(beatId: BeatId): number {
+  return beatId === 'hook' ? 1.15 : 0.25;
+}
 
 export interface RenderFrameOptions {
   ctx: CanvasRenderingContext2D;
@@ -59,19 +87,19 @@ export function getSubtitleChunkForBeat(
   beatElapsedSec: number,
   beatDurationSec: number,
   audioDurationSec?: number,
+  voiceStartOffset = 0.25,
 ): { lines: string[]; isSpeaking: boolean } {
   const words = subtitles.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return { lines: [], isSpeaking: false };
 
-  const voiceStartOffset = 0.25;
   const effectiveAudioDur = clamp(
-    audioDurationSec ?? beatDurationSec - 0.6,
+    audioDurationSec ?? beatDurationSec - voiceStartOffset - 0.25,
     1.5,
-    beatDurationSec - 0.3,
+    beatDurationSec - voiceStartOffset - 0.1,
   );
   const voiceElapsed = beatElapsedSec - voiceStartOffset;
 
-  if (voiceElapsed < -0.15 || voiceElapsed > effectiveAudioDur + 0.35) {
+  if (voiceElapsed < -0.1 || voiceElapsed > effectiveAudioDur + 0.3) {
     return { lines: [], isSpeaking: false };
   }
 
@@ -814,11 +842,13 @@ export function renderFilmFrame({
   }
 
   // Subtitle + speaking state
+  const voiceStartOffset = getBeatVoiceStartOffset(activeBeat.id);
   const { lines: subtitleLines, isSpeaking } = getSubtitleChunkForBeat(
     activeBeat.subtitles,
     beatElapsed,
     activeBeat.durationSec,
     beatAudioDurations?.[activeBeat.id],
+    voiceStartOffset,
   );
 
   // 2. Second Character (Interviewer) when present
@@ -1088,7 +1118,39 @@ export function renderFilmFrame({
     ctx.restore();
   }
 
-  // 6. Subtle opening/closing credit watermark on final 1.2s if silence
+  // 6. Opening Adversity Title Cover Image (0.0s to 1.8s with smooth fade-out)
+  if (clampedTime < 1.8) {
+    if (!cachedCoverImg) {
+      void loadCoverImage();
+    }
+    const coverAlpha = clampedTime <= 1.15 ? 1 : 1 - easeInOut((clampedTime - 1.15) / 0.65);
+    if (coverAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = coverAlpha;
+      if (cachedCoverImg && cachedCoverImg.complete && cachedCoverImg.naturalWidth > 0) {
+        const imgW = cachedCoverImg.naturalWidth;
+        const imgH = cachedCoverImg.naturalHeight;
+        const zoomFactor = 1 + clamp(clampedTime / 1.8, 0, 1) * 0.035;
+        const baseScale = Math.max(width / imgW, height / imgH) * zoomFactor;
+        const drawW = imgW * baseScale;
+        const drawH = imgH * baseScale;
+        const drawX = (width - drawW) / 2;
+        const drawY = (height - drawH) / 2;
+        ctx.drawImage(cachedCoverImg, drawX, drawY, drawW, drawH);
+      } else {
+        ctx.fillStyle = palette.wallTop;
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = '#1F2933';
+        ctx.font = '800 72px "Lora", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ADVERSITY', width / 2, height * 0.46);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 7. Subtle opening/closing credit watermark on final 1.2s if silence
   if (clampedTime >= 28.8 && subtitleLines.length === 0) {
     ctx.save();
     ctx.fillStyle = 'rgba(15, 20, 26, 0.65)';

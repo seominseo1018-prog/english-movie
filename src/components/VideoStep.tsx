@@ -3,14 +3,24 @@ import {
   ArrowRight,
   Film,
   Loader2,
+  Pin,
   RefreshCw,
 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import type { PalettePreset } from '../constants/presets';
-import type { BeatAudioClip, BeatId, SceneConfig, StoryboardBeat } from '../types';
+import type {
+  BeatAudioClip,
+  BeatId,
+  ExpressionItem,
+  SceneConfig,
+  StoryboardBeat,
+} from '../types';
+import { ExpressionQuiz } from './ExpressionQuiz';
 import { FilmPlayer } from './FilmPlayer';
 
 interface VideoStepProps {
   beats: StoryboardBeat[];
+  expressions: ExpressionItem[];
   scene: SceneConfig;
   palette: PalettePreset;
   clips: BeatAudioClip[];
@@ -19,15 +29,22 @@ interface VideoStepProps {
   audioProgressLabel: string;
   isCompilingVideo: boolean;
   compileProgressSec: number;
+  isSavingPin: boolean;
+  isTranslatingKorean?: boolean;
+  isBgmEnabled?: boolean;
   errorMessage: string | null;
+  onToggleBgm?: (enabled: boolean) => void;
+  onRequestKoreanTranslation?: () => void;
   onRegenerateVoices: () => void;
   onCompileAndFinish: () => void;
+  onPinAndFinish: () => void;
   onGoFinalDirectly: () => void;
   onBack: () => void;
 }
 
 export function VideoStep({
   beats,
+  expressions,
   scene,
   palette,
   clips,
@@ -36,13 +53,28 @@ export function VideoStep({
   audioProgressLabel,
   isCompilingVideo,
   compileProgressSec,
+  isSavingPin,
+  isTranslatingKorean = false,
+  isBgmEnabled = true,
   errorMessage,
+  onToggleBgm,
+  onRequestKoreanTranslation,
   onRegenerateVoices,
   onCompileAndFinish,
+  onPinAndFinish,
   onGoFinalDirectly,
   onBack,
 }: VideoStepProps) {
   const readyBeats = new Set<BeatId>(clips.map((c) => c.beatId));
+  const [showQuiz, setShowQuiz] = useState(false);
+  const quizRef = useRef<HTMLDivElement | null>(null);
+
+  const openQuiz = () => {
+    setShowQuiz(true);
+    setTimeout(() => {
+      quizRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 80);
+  };
 
   return (
     <section className="space-y-6">
@@ -106,13 +138,32 @@ export function VideoStep({
           </div>
         </div>
       ) : (
-        <FilmPlayer
-          beats={beats}
-          scene={scene}
-          palette={palette}
-          clips={clips}
-          creditName={creditName}
-        />
+        <div className="space-y-6">
+          <FilmPlayer
+            beats={beats}
+            expressions={expressions}
+            scene={scene}
+            palette={palette}
+            clips={clips}
+            creditName={creditName}
+            isTranslatingKorean={isTranslatingKorean}
+            isBgmEnabled={isBgmEnabled}
+            onToggleBgm={onToggleBgm}
+            onRequestKoreanTranslation={onRequestKoreanTranslation}
+            onVideoEnded={openQuiz}
+            onOpenQuiz={() => (showQuiz ? setShowQuiz(false) : openQuiz())}
+          />
+
+          {showQuiz && (
+            <div ref={quizRef}>
+              <ExpressionQuiz
+                expressions={expressions}
+                beats={beats}
+                onClose={() => setShowQuiz(false)}
+              />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Compilation Progress Banner */}
@@ -148,7 +199,21 @@ export function VideoStep({
           <span>Back to Storyboard</span>
         </button>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <button
+            type="button"
+            disabled={isGeneratingAudio || isCompilingVideo || isSavingPin || clips.length === 0}
+            onClick={onPinAndFinish}
+            className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#2F6B57]/40 bg-[#E8F1ED] px-5 py-3 text-base font-semibold text-[#1F4E3F] transition-colors hover:bg-[#DCEAE3] disabled:opacity-50 whitespace-nowrap"
+          >
+            {isSavingPin ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Pin className="h-5 w-5" />
+            )}
+            <span>Save &amp; Pin Film</span>
+          </button>
+
           <button
             type="button"
             disabled={isGeneratingAudio || isCompilingVideo || clips.length === 0}

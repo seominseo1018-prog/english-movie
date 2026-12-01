@@ -1,9 +1,11 @@
-import { AlertTriangle, ArrowRight, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Pin, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { ExpressionItem } from '../types';
 import { validateInputExpressions } from '../utils/expressionUtils';
 
 interface ExpressionsStepProps {
   expressions: ExpressionItem[];
+  hasPinnedFilm: boolean;
+  onOpenPinnedFilm: () => void;
   onChange: (next: ExpressionItem[]) => void;
   onLoadSample: () => void;
   onNext: () => void;
@@ -11,6 +13,8 @@ interface ExpressionsStepProps {
 
 export function ExpressionsStep({
   expressions,
+  hasPinnedFilm,
+  onOpenPinnedFilm,
   onChange,
   onLoadSample,
   onNext,
@@ -77,6 +81,24 @@ export function ExpressionsStep({
           </button>
         </div>
       </div>
+
+      {/* Pinned Film Quick Resume */}
+      {hasPinnedFilm && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#2F6B57]/30 bg-[#E8F1ED] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5 text-sm sm:text-base font-medium text-[#1F4E3F]">
+            <Pin className="h-4 w-4 shrink-0" />
+            <span>Your pinned 30-second film is saved and locked.</span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPinnedFilm}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#2F6B57] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#265847] whitespace-nowrap shrink-0"
+          >
+            <span>Open Pinned Film</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Validation Warning Banner */}
       {!isValid && (

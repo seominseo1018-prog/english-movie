@@ -59,6 +59,7 @@ export interface StoryboardBeat {
   sceneDescription: string;
   englishLines: string;
   subtitles: string;
+  koreanTranslation?: string;
   usedExpressions: string[];
   visualCue: VisualCue;
 }
@@ -70,3 +71,17 @@ export interface BeatAudioClip {
 }
 
 export type StepId = 1 | 2 | 3 | 4 | 5;
+
+export interface PinnedFilmRecord {
+  id: string;
+  pinnedAt: string;
+  expressions: ExpressionItem[];
+  scene: SceneConfig;
+  beats: StoryboardBeat[];
+  clips: BeatAudioClip[];
+  creditName: string;
+  compiledMimeType: string;
+  compiledBlob?: Blob | null;
+  hasServerVideo?: boolean;
+  hasBgm?: boolean;
+}

@@ -1,12 +1,19 @@
 import {
   ArrowLeft,
+  Check,
   Download,
   FileText,
   Film,
+  HelpCircle,
+  Languages,
   Loader2,
+  Music,
+  Pin,
+  PinOff,
   RotateCcw,
 } from 'lucide-react';
-import type { PalettePreset } from '../constants/presets';
+import { useRef, useState } from 'react';
+import { COVER_IMAGE_URL, type PalettePreset } from '../constants/presets';
 import type {
   BeatAudioClip,
   ExpressionItem,
@@ -14,7 +21,9 @@ import type {
   StoryboardBeat,
 } from '../types';
 import { buildSrtContent } from '../utils/videoCompiler';
+import { ExpressionQuiz } from './ExpressionQuiz';
 import { FilmPlayer } from './FilmPlayer';
+import { KoreanOverlay } from './KoreanOverlay';
 
 interface FinalStepProps {
   beats: StoryboardBeat[];
@@ -27,8 +36,18 @@ interface FinalStepProps {
   isCompilingVideo: boolean;
   compileProgressSec: number;
   creditName: string;
+  isCurrentFilmPinned: boolean;
+  isSavingPin: boolean;
+  isTranslatingKorean?: boolean;
+  isBgmEnabled?: boolean;
+  compiledHasBgm?: boolean;
+  pinnedAt: string | null;
+  onToggleBgm?: (enabled: boolean) => void;
+  onRequestKoreanTranslation?: () => void;
   onChangeCreditName: (name: string) => void;
   onCompileVideo: () => void;
+  onPinFilm: () => void;
+  onUnpinFilm: () => void;
   onBack: () => void;
   onStartNewFilm: () => void;
 }
@@ -44,13 +63,48 @@ export function FinalStep({
   isCompilingVideo,
   compileProgressSec,
   creditName,
+  isCurrentFilmPinned,
+  isSavingPin,
+  isTranslatingKorean = false,
+  isBgmEnabled = true,
+  compiledHasBgm = true,
+  pinnedAt,
+  onToggleBgm,
+  onRequestKoreanTranslation,
   onChangeCreditName,
   onCompileVideo,
+  onPinFilm,
+  onUnpinFilm,
   onBack,
   onStartNewFilm,
 }: FinalStepProps) {
   const validExpressions = expressions.filter((e) => e.expression.trim().length > 0);
   const fileExt = compiledMimeType.includes('mp4') ? 'mp4' : 'webm';
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const quizRef = useRef<HTMLDivElement | null>(null);
+  const [videoTimeSec, setVideoTimeSec] = useState(0);
+  const [showKoreanMeaning, setShowKoreanMeaning] = useState(false);
+  const [showQuiz, setShowQuiz] = useState(false);
+
+  const activeVideoBeat =
+    beats.find((b) => videoTimeSec >= b.startSec && videoTimeSec < b.endSec) ||
+    beats[beats.length - 1];
+
+  const openQuiz = () => {
+    setShowQuiz(true);
+    setTimeout(() => {
+      quizRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 80);
+  };
+
+  const handleReplayCompiledVideo = () => {
+    setShowQuiz(false);
+    if (videoRef.current) {
+      videoRef.current.currentTime = 0;
+      videoRef.current.play().catch(() => undefined);
+    }
+  };
 
   const handleDownloadVideo = () => {
     if (!compiledVideoUrl) {
@@ -78,36 +132,148 @@ export function FinalStep({
     URL.revokeObjectURL(url);
   };
 
+  const formattedPinnedDate = pinnedAt
+    ? new Date(pinnedAt).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
   return (
     <section className="space-y-8">
-      <div className="space-y-2 max-w-2xl">
-        <h1 className="text-2xl font-bold tracking-tight text-[#1F2933] sm:text-3xl">
-          Your 30-second film is ready
-        </h1>
-        <p className="text-base leading-relaxed text-[#52606D] sm:text-lg">
-          Watch your completed short film with English voice and burned-in subtitles,
-          then download it to review anytime.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2 max-w-2xl">
+          <h1 className="text-2xl font-bold tracking-tight text-[#1F2933] sm:text-3xl">
+            {isCurrentFilmPinned
+              ? 'Your pinned 30-second film'
+              : 'Your 30-second film is ready'}
+          </h1>
+          <p className="text-base leading-relaxed text-[#52606D] sm:text-lg">
+            {isCurrentFilmPinned
+              ? 'This film is saved and pinned so it stays fixed whenever you open [adversity].'
+              : 'Watch your completed short film with English voice and burned-in subtitles, pin it to keep it fixed, or download it.'}
+          </p>
+        </div>
+
+        {isCurrentFilmPinned && (
+          <div className="inline-flex items-center gap-2 rounded-xl border border-[#2F6B57]/30 bg-[#E8F1ED] px-4 py-2.5 text-sm font-semibold text-[#1F4E3F] self-start sm:self-auto">
+            <Pin className="h-4 w-4 shrink-0" />
+            <span>
+              Pinned{formattedPinnedDate ? ` · ${formattedPinnedDate}` : ''}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Main Video Showcase */}
       {compiledVideoUrl ? (
-        <div className="overflow-hidden rounded-2xl border border-[#E2DDD2] bg-[#1E242B] shadow-sm">
-          <video
-            src={compiledVideoUrl}
-            controls
-            playsInline
-            className="block w-full aspect-video"
-          />
+        <div className="space-y-3">
+          <div className="relative overflow-hidden rounded-2xl border border-[#E2DDD2] bg-[#1E242B] shadow-sm">
+            <video
+              ref={videoRef}
+              src={compiledVideoUrl}
+              poster={COVER_IMAGE_URL}
+              controls
+              playsInline
+              onTimeUpdate={(e) => setVideoTimeSec(e.currentTarget.currentTime)}
+              onEnded={openQuiz}
+              className="block w-full aspect-video"
+            />
+            <KoreanOverlay
+              beat={activeVideoBeat}
+              expressions={expressions}
+              visible={showKoreanMeaning && videoTimeSec >= 1.1}
+              hasBottomControls
+              isTranslating={isTranslatingKorean}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E2D8] bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={showKoreanMeaning}
+                onClick={() => {
+                  const next = !showKoreanMeaning;
+                  setShowKoreanMeaning(next);
+                  if (next) {
+                    onRequestKoreanTranslation?.();
+                  }
+                }}
+                className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm sm:text-base font-semibold transition-colors whitespace-nowrap ${
+                  showKoreanMeaning
+                    ? 'border-[#2F6B57] bg-[#E8F1ED] text-[#1F4E3F]'
+                    : 'border-[#DDD7CB] bg-[#F8F6F1] text-[#1F2933] hover:bg-[#EFECE4]'
+                }`}
+              >
+                <Languages className="h-4 w-4" />
+                <span>{showKoreanMeaning ? '한국어 해석 ON' : '한국어 해석 OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (showQuiz ? setShowQuiz(false) : openQuiz())}
+                className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm sm:text-base font-semibold transition-colors whitespace-nowrap ${
+                  showQuiz
+                    ? 'border-[#2F6B57] bg-[#E8F1ED] text-[#1F4E3F]'
+                    : 'border-[#DDD7CB] bg-[#F8F6F1] text-[#1F2933] hover:bg-[#EFECE4]'
+                }`}
+              >
+                <HelpCircle className="h-4 w-4" />
+                <span>필수 표현 퀴즈 (3문제)</span>
+              </button>
+
+              {!compiledHasBgm && isBgmEnabled && (
+                <button
+                  type="button"
+                  disabled={isCompilingVideo || clips.length === 0}
+                  onClick={onCompileVideo}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[#2F6B57]/40 bg-[#E8F1ED] px-4 py-2 text-sm sm:text-base font-semibold text-[#1F4E3F] transition-colors hover:bg-[#DCEAE3] disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Music className="h-4 w-4" />
+                  <span>{isCompilingVideo ? '배경음악 입히는 중...' : '배경음악 넣어 영상 다시 저장'}</span>
+                </button>
+              )}
+            </div>
+
+            {activeVideoBeat && (
+              <div className="text-sm text-[#52606D] tabular-nums">
+                <span className="font-semibold text-[#1F2933]">
+                  {activeVideoBeat.timeRange} · {activeVideoBeat.label}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <FilmPlayer
           beats={beats}
+          expressions={expressions}
           scene={scene}
           palette={palette}
           clips={clips}
           creditName={creditName}
+          isTranslatingKorean={isTranslatingKorean}
+          isBgmEnabled={isBgmEnabled}
+          onToggleBgm={onToggleBgm}
+          onRequestKoreanTranslation={onRequestKoreanTranslation}
+          onVideoEnded={openQuiz}
+          onOpenQuiz={() => (showQuiz ? setShowQuiz(false) : openQuiz())}
         />
+      )}
+
+      {/* End-of-Video Quiz */}
+      {showQuiz && (
+        <div ref={quizRef}>
+          <ExpressionQuiz
+            expressions={expressions}
+            beats={beats}
+            onReplayVideo={compiledVideoUrl ? handleReplayCompiledVideo : undefined}
+            onClose={() => setShowQuiz(false)}
+          />
+        </div>
       )}
 
       {/* Render Progress when compiling on Final Screen */}
@@ -131,15 +297,51 @@ export function FinalStep({
         </div>
       )}
 
-      {/* Download & Credit Bar */}
+      {/* Download, Pin & Credit Bar */}
       <div className="rounded-2xl border border-[#E6E2D8] bg-white p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            {isCurrentFilmPinned ? (
+              <div className="inline-flex min-h-[54px] items-center justify-between gap-3 rounded-xl border border-[#2F6B57]/30 bg-[#E8F1ED] px-5 py-2.5 text-base font-semibold text-[#1F4E3F]">
+                <span className="inline-flex items-center gap-2">
+                  <Check className="h-5 w-5 shrink-0" />
+                  <span>Saved &amp; Pinned</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={isSavingPin}
+                  onClick={onUnpinFilm}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#2F6B57]/30 bg-white px-3 py-1.5 text-sm font-semibold text-[#1F2933] transition-colors hover:bg-[#F8F6F1] disabled:opacity-50"
+                >
+                  <PinOff className="h-4 w-4" />
+                  <span>Unpin</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isSavingPin || isCompilingVideo || clips.length === 0}
+                onClick={onPinFilm}
+                className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-xl bg-[#2F6B57] px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-[#265847] disabled:opacity-50 whitespace-nowrap"
+              >
+                {isSavingPin ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Pin className="h-5 w-5" />
+                )}
+                <span>{isSavingPin ? 'Saving & Pinning...' : 'Save & Pin This Film'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={isCompilingVideo}
               onClick={handleDownloadVideo}
-              className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-xl bg-[#2F6B57] px-7 py-3 text-base font-semibold text-white transition-colors hover:bg-[#265847] disabled:opacity-50 whitespace-nowrap"
+              className={`inline-flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-6 py-3 text-base font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${
+                isCurrentFilmPinned
+                  ? 'bg-[#2F6B57] text-white hover:bg-[#265847]'
+                  : 'border border-[#D8D2C5] bg-[#FAF9F6] text-[#1F2933] hover:bg-[#EFECE4]'
+              }`}
             >
               {compiledVideoUrl ? (
                 <>
