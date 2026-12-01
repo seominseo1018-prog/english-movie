@@ -4,8 +4,21 @@ import os from 'os';
 import path from 'path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
+function resolveGeminiApiKey(): string | undefined {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed) return trimmed;
+  }
+  return undefined;
+}
+
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = resolveGeminiApiKey();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
@@ -20,7 +33,7 @@ function getAiClient(): GoogleGenAI {
 }
 
 function getBetaAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = resolveGeminiApiKey();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
@@ -38,7 +51,7 @@ function getBetaAiClient(): GoogleGenAI {
 const modelQuotaCooldownUntil = new Map<string, number>();
 
 function getCooldownKey(model: string): string {
-  const key = process.env.GEMINI_API_KEY || '';
+  const key = resolveGeminiApiKey() || '';
   const suffix = key.slice(-6);
   return `${suffix}:${model}`;
 }
@@ -475,7 +488,7 @@ export function createApiApp(mountFallbacks = false): express.Express {
   app.get('/api/health', (_req, res) => {
     return res.json({
       ok: true,
-      hasApiKey: Boolean(process.env.GEMINI_API_KEY),
+      hasApiKey: Boolean(resolveGeminiApiKey()),
     });
   });
 
@@ -767,9 +780,9 @@ ${linesText}
 
   app.post('/api/tts/beat', async (req, res) => {
     try {
-      const { beatId, englishLines, subtitles, protagonistName } = req.body as {
+      const { beatId, subtitles } = req.body as {
         beatId: string;
-        englishLines: string;
+        englishLines?: string;
         subtitles: string;
         protagonistName?: string;
       };
@@ -780,22 +793,6 @@ ${linesText}
       }
 
       const ai = getBetaAiClient();
-
-      const speakerLines = String(englishLines || '')
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      const parsedTurns: { speaker: string; text: string }[] = [];
-      for (const line of speakerLines) {
-        const m = line.match(/^([A-Za-z][A-Za-z0-9\s]{0,18}):\s*(.+)$/);
-        if (m) {
-          const spoken = stripStageDirections(m[2]);
-          if (spoken) {
-            parsedTurns.push({ speaker: m[1].trim(), text: spoken });
-          }
-        }
-      }
-      const distinctSpeakers = Array.from(new Set(parsedTurns.map((t) => t.speaker)));
 
       let base64Audio: string | undefined;
       let audioMimeType = 'audio/wav';
@@ -821,133 +818,65 @@ ${linesText}
         return {};
       };
 
-      const isInterviewerSpeaker = (name: string) => {
-        const lower = name.toLowerCase();
-        return (
-          lower.includes('interviewer') ||
-          lower.includes('host') ||
-          lower.includes('teacher') ||
-          lower.includes('professor') ||
-          lower.includes('manager') ||
-          lower.includes('면접관')
-        );
-      };
+      // Fixed narrator/protagonist persona and model order so every beat and every video shares the exact same voice
+      const fixedVoiceStyle =
+        'Warm, bright, natural young female narrator speaking clear everyday American English at a steady, friendly pace';
 
-      const isProtagonistSpeaker = (name: string) => {
-        const lower = name.toLowerCase();
-        const protLower = (protagonistName || '').trim().toLowerCase();
-        if (protLower && lower === protLower) return true;
-        return lower === 'she' || lower === 'he' || lower === 'me' || lower === 'i' || !isInterviewerSpeaker(name);
-      };
+      const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const;
+      let lastTtsErr: unknown;
 
-      const jiwooVoiceStyle =
-        'Consistent warm, bright, natural young Korean female university student voice speaking clear everyday English at a steady, friendly pace';
+      for (let i = 0; i < ttsModels.length; i++) {
+        const ttsModel = ttsModels[i];
+        const hasFallback = i < ttsModels.length - 1;
+        if (base64Audio) break;
+        if (hasFallback && isModelOnQuotaCooldown(ttsModel)) continue;
 
-      if (distinctSpeakers.length === 2 && parsedTurns.length >= 2 && !isModelOnQuotaCooldown('gemini-3.8-flash-tts')) {
         try {
-          const protSpeaker =
-            distinctSpeakers.find((s) => isProtagonistSpeaker(s)) || distinctSpeakers[0];
-          const otherSpeaker =
-            distinctSpeakers.find((s) => s !== protSpeaker) || distinctSpeakers[1];
-
-          const multiInteraction = await withRetry(
+          const singleInteraction = await withRetry(
             () =>
               ai.interactions.create({
-                model: 'gemini-3.8-flash-tts',
-                input: parsedTurns.map((t) => ({
-                  type: 'text' as const,
-                  text: `${t.speaker}: ${t.text}`,
-                  annotations: [
-                    {
-                      type: 'speech_metadata' as const,
-                      speaker: t.speaker,
-                      style:
-                        t.speaker === otherSpeaker
-                          ? 'Warm, calm, encouraging interviewer voice'
-                          : jiwooVoiceStyle,
-                    },
-                  ],
-                })),
-                response_format: { type: 'audio' },
-                generation_config: {
-                  speech_config: {
-                    speakers: [
-                      { speaker: protSpeaker, voice: 'Kore' },
-                      { speaker: otherSpeaker, voice: 'Charon' },
-                    ],
-                  },
-                },
-              }),
-            `tts-multi:${beatId}`,
-            3,
-          );
-          const extracted = extractAudioFromInteraction(multiInteraction);
-          if (extracted.data) {
-            base64Audio = extracted.data;
-            if (extracted.mime) audioMimeType = extracted.mime;
-          }
-        } catch (multiErr) {
-          markModelQuotaCooldown('gemini-3.8-flash-tts', multiErr);
-          console.warn('Multi-speaker TTS fallback to single-speaker:', (multiErr as any)?.message || multiErr);
-        }
-      }
-
-      if (!base64Audio) {
-        const ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const;
-        let lastTtsErr: unknown;
-
-        for (let i = 0; i < ttsModels.length; i++) {
-          const ttsModel = ttsModels[i];
-          const hasFallback = i < ttsModels.length - 1;
-          if (base64Audio) break;
-          if (hasFallback && isModelOnQuotaCooldown(ttsModel)) continue;
-
-          try {
-            const singleInteraction = await withRetry(
-              () =>
-                ai.interactions.create({
-                  model: ttsModel,
-                  input: [
-                    {
-                      type: 'text',
-                      text: cleanSubtitles,
-                      annotations: [
-                        {
-                          type: 'speech_metadata',
-                          style: jiwooVoiceStyle,
-                        },
-                      ],
-                    },
-                  ],
-                  response_format: { type: 'audio' },
-                  generation_config: {
-                    speech_config: [
+                model: ttsModel,
+                input: [
+                  {
+                    type: 'text',
+                    text: cleanSubtitles,
+                    annotations: [
                       {
-                        language: 'en-US',
-                        voice: 'Kore',
+                        type: 'speech_metadata',
+                        style: fixedVoiceStyle,
                       },
                     ],
                   },
-                }),
-              `tts-single:${ttsModel}:${beatId}`,
-              3,
-            );
-            const extracted = extractAudioFromInteraction(singleInteraction);
-            if (extracted.data) {
-              base64Audio = extracted.data;
-              if (extracted.mime) audioMimeType = extracted.mime;
-              break;
-            }
-          } catch (err) {
-            lastTtsErr = err;
-            markModelQuotaCooldown(ttsModel, err);
-            console.warn(`TTS model ${ttsModel} failed for ${beatId}, trying next:`, (err as any)?.message || err);
+                ],
+                response_format: { type: 'audio' },
+                generation_config: {
+                  seed: 202612,
+                  speech_config: [
+                    {
+                      language: 'en-US',
+                      voice: 'Kore',
+                    },
+                  ],
+                },
+              }),
+            `tts-single:${ttsModel}:${beatId}`,
+            3,
+          );
+          const extracted = extractAudioFromInteraction(singleInteraction);
+          if (extracted.data) {
+            base64Audio = extracted.data;
+            if (extracted.mime) audioMimeType = extracted.mime;
+            break;
           }
+        } catch (err) {
+          lastTtsErr = err;
+          markModelQuotaCooldown(ttsModel, err);
+          console.warn(`TTS model ${ttsModel} failed for ${beatId}, trying next:`, (err as any)?.message || err);
         }
+      }
 
-        if (!base64Audio && lastTtsErr) {
-          throw lastTtsErr;
-        }
+      if (!base64Audio && lastTtsErr) {
+        throw lastTtsErr;
       }
 
       if (!base64Audio) {
