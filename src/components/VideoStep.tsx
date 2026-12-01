@@ -7,7 +7,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { PalettePreset } from '../constants/presets';
+import { STYLE_OPTIONS, type PalettePreset } from '../constants/presets';
 import type {
   BeatAudioClip,
   BeatId,
@@ -32,6 +32,7 @@ interface VideoStepProps {
   isSavingPin: boolean;
   isTranslatingKorean?: boolean;
   isBgmEnabled?: boolean;
+  hasEditedScript?: boolean;
   errorMessage: string | null;
   onToggleBgm?: (enabled: boolean) => void;
   onRequestKoreanTranslation?: () => void;
@@ -56,6 +57,7 @@ export function VideoStep({
   isSavingPin,
   isTranslatingKorean = false,
   isBgmEnabled = true,
+  hasEditedScript = false,
   errorMessage,
   onToggleBgm,
   onRequestKoreanTranslation,
@@ -68,6 +70,8 @@ export function VideoStep({
   const readyBeats = new Set<BeatId>(clips.map((c) => c.beatId));
   const [showQuiz, setShowQuiz] = useState(false);
   const quizRef = useRef<HTMLDivElement | null>(null);
+  const activeStyleOption =
+    STYLE_OPTIONS.find((s) => s.id === scene.style) || STYLE_OPTIONS[0];
 
   const openQuiz = () => {
     setShowQuiz(true);
@@ -87,6 +91,9 @@ export function VideoStep({
             Each beat clip uses your chosen style, locked outfit &amp; colors, natural
             English voice, and burned-in bottom subtitles.
           </p>
+          <p className="text-sm font-semibold text-[#1F4E3F]">
+            Style: {activeStyleOption.title} · Colors: {palette.name} · Place: {scene.place}
+          </p>
         </div>
 
         <button
@@ -96,7 +103,7 @@ export function VideoStep({
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#DDD7CB] bg-white px-4 py-2 text-sm font-semibold text-[#1F2933] transition-colors hover:bg-[#F1EEE7] disabled:opacity-50 whitespace-nowrap shrink-0"
         >
           <RefreshCw className={`h-4 w-4 ${isGeneratingAudio ? 'animate-spin' : ''}`} />
-          <span>Reload Fixed Voice</span>
+          <span>{hasEditedScript ? 'Update Edited Voice' : 'Reload Fixed Voice'}</span>
         </button>
       </div>
 

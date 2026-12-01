@@ -9,6 +9,7 @@ import {
   cloneFixedStoryboardBeats,
   cloneFixedVoiceClips,
   FIXED_STORYBOARD_BEATS,
+  FIXED_VOICE_CLIPS,
   PALETTE_OPTIONS,
   SAMPLE_EXPRESSIONS,
   SAMPLE_SCENE,
@@ -107,14 +108,29 @@ export default function App() {
         record.beats.every(
           (b, idx) => b.subtitles === FIXED_STORYBOARD_BEATS[idx].subtitles,
         );
+      const keepCustomEdits =
+        Boolean(record.hasCustomScriptEdits) &&
+        record.beats.length === FIXED_STORYBOARD_BEATS.length;
 
       setExpressions(record.expressions);
       setScene(record.scene);
-      setBeats(cloneFixedStoryboardBeats());
-      setClips(cloneFixedVoiceClips());
+      setBeats(
+        keepCustomEdits
+          ? record.beats.map((b) => ({
+              ...b,
+              usedExpressions: [...b.usedExpressions],
+              visualCue: { ...b.visualCue },
+            }))
+          : cloneFixedStoryboardBeats(),
+      );
+      setClips(
+        keepCustomEdits && record.clips.length === FIXED_VOICE_CLIPS.length
+          ? record.clips.map((c) => ({ ...c }))
+          : cloneFixedVoiceClips(),
+      );
       setCreditName(record.creditName || 'Minseo Seo');
       setCompiledMimeType(record.compiledMimeType || 'video/webm');
-      if (record.compiledBlob && matchesFixedScript && record.hasBgm) {
+      if (record.compiledBlob && (matchesFixedScript || keepCustomEdits) && record.hasBgm) {
         const blobUrl = URL.createObjectURL(record.compiledBlob);
         compiledBlobRef.current = record.compiledBlob;
         compiledUrlRef.current = blobUrl;
@@ -253,6 +269,18 @@ export default function App() {
     pinnedFilm && beats.length > 0 && currentFilmSignature === pinnedFilmSignature,
   );
 
+  const hasCustomScriptEdits = useMemo(() => {
+    return beats.some((b) => {
+      const fixed = FIXED_STORYBOARD_BEATS.find((f) => f.id === b.id);
+      if (!fixed) return false;
+      return (
+        b.subtitles.trim() !== fixed.subtitles.trim() ||
+        b.sceneDescription.trim() !== fixed.sceneDescription.trim() ||
+        (b.koreanTranslation || '').trim() !== (fixed.koreanTranslation || '').trim()
+      );
+    });
+  }, [beats]);
+
   const handleLoadSample = () => {
     setExpressions(SAMPLE_EXPRESSIONS.map((e) => ({ ...e })));
     setScene({ ...SAMPLE_SCENE });
@@ -266,8 +294,10 @@ export default function App() {
     setErrorMessage(null);
     setIsGeneratingStoryboard(true);
     try {
-      setBeats(cloneFixedStoryboardBeats());
-      setClips(cloneFixedVoiceClips());
+      if (beats.length !== FIXED_STORYBOARD_BEATS.length) {
+        setBeats(cloneFixedStoryboardBeats());
+        setClips(cloneFixedVoiceClips());
+      }
       clearCompiledVideo();
       setMaxUnlockedStep((prev) => (prev < 3 ? 3 : prev));
       setStep(3);
@@ -277,31 +307,161 @@ export default function App() {
     }
   };
 
-  const generateAllBeatVoices = useCallback(
-    async (_forceReset = false) => {
+  const handleEditBeat = useCallback(
+    (
+      beatId: BeatId,
+      patch: {
+        sceneDescription: string;
+        englishLines: string;
+        subtitles: string;
+        koreanTranslation?: string;
+      },
+    ) => {
+      clearCompiledVideo();
+      setErrorMessage(null);
+
+      const nextBeats = beatsRef.current.map((b) =>
+        b.id === beatId
+          ? {
+              ...b,
+              sceneDescription: patch.sceneDescription,
+              englishLines: patch.englishLines,
+              subtitles: patch.subtitles,
+              koreanTranslation: patch.koreanTranslation,
+            }
+          : b,
+      );
+      beatsRef.current = nextBeats;
+      setBeats(nextBeats);
+
+      // If subtitles snapped back to fixed script, immediately restore fixed WAV clip
+      const fixedBeat = FIXED_STORYBOARD_BEATS.find((f) => f.id === beatId);
+      const fixedClip = FIXED_VOICE_CLIPS.find((c) => c.beatId === beatId);
+      if (fixedBeat && fixedClip && patch.subtitles.trim() === fixedBeat.subtitles.trim()) {
+        setClips((prev) =>
+          prev.map((c) => (c.beatId === beatId ? { ...fixedClip } : c)),
+        );
+      }
+
+      if (!patch.koreanTranslation?.trim()) {
+        void ensureKoreanTranslations(nextBeats);
+      }
+    },
+    [clearCompiledVideo, ensureKoreanTranslations],
+  );
+
+  const handleResetBeat = useCallback(
+    (beatId: BeatId) => {
+      const fixedBeat = FIXED_STORYBOARD_BEATS.find((f) => f.id === beatId);
+      const fixedClip = FIXED_VOICE_CLIPS.find((c) => c.beatId === beatId);
+      if (!fixedBeat || !fixedClip) return;
+      clearCompiledVideo();
+      setErrorMessage(null);
+      const nextBeats = beatsRef.current.map((b) =>
+        b.id === beatId
+          ? {
+              ...fixedBeat,
+              usedExpressions: [...fixedBeat.usedExpressions],
+              visualCue: { ...fixedBeat.visualCue },
+            }
+          : b,
+      );
+      beatsRef.current = nextBeats;
+      setBeats(nextBeats);
+      setClips((prev) =>
+        prev.map((c) => (c.beatId === beatId ? { ...fixedClip } : c)),
+      );
+    },
+    [clearCompiledVideo],
+  );
+
+  const handleResetAllBeats = useCallback(() => {
+    clearCompiledVideo();
+    setErrorMessage(null);
+    const fixedBeats = cloneFixedStoryboardBeats();
+    beatsRef.current = fixedBeats;
+    setBeats(fixedBeats);
+    setClips(cloneFixedVoiceClips());
+  }, [clearCompiledVideo]);
+
+  const syncVoicesForBeats = useCallback(
+    async (targetBeats: StoryboardBeat[], forceRegenerateEdited = false) => {
       setErrorMessage(null);
       setIsGeneratingAudio(true);
-      clearCompiledVideo();
+
       try {
-        setAudioProgressLabel('Loading fixed English voice tracks...');
-        setClips(cloneFixedVoiceClips());
+        const nextClips: BeatAudioClip[] = [];
+        let changedAnyClip = false;
+
+        for (const beat of targetBeats) {
+          const fixedBeat = FIXED_STORYBOARD_BEATS.find((f) => f.id === beat.id);
+          const fixedClip = FIXED_VOICE_CLIPS.find((c) => c.beatId === beat.id);
+          const cleanSub = beat.subtitles.trim();
+
+          if (fixedBeat && fixedClip && cleanSub === fixedBeat.subtitles.trim()) {
+            nextClips.push({ ...fixedClip });
+            continue;
+          }
+
+          const existing = clips.find((c) => c.beatId === beat.id);
+          if (
+            !forceRegenerateEdited &&
+            existing &&
+            existing.spokenText?.trim() === cleanSub
+          ) {
+            nextClips.push(existing);
+            continue;
+          }
+
+          setAudioProgressLabel(`Recording updated voice for ${beat.label}...`);
+          const data = await safeFetchJson<{
+            beatId: BeatId;
+            audioDataUrl: string;
+            spokenText: string;
+          }>(
+            '/api/tts/beat',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                beatId: beat.id,
+                subtitles: cleanSub,
+                scene,
+              }),
+            },
+            `Failed to generate English voice for ${beat.label}.`,
+          );
+          nextClips.push({
+            beatId: beat.id,
+            audioDataUrl: data.audioDataUrl,
+            durationSec: beat.durationSec,
+            spokenText: cleanSub,
+          });
+          changedAnyClip = true;
+        }
+
+        if (changedAnyClip) {
+          clearCompiledVideo();
+        }
+        setClips(nextClips);
         setMaxUnlockedStep((prev) => (prev < 5 ? 5 : prev));
+      } catch (err: any) {
+        setErrorMessage(
+          err?.message || 'Could not update English voice for your edited script.',
+        );
       } finally {
+        setAudioProgressLabel('');
         setIsGeneratingAudio(false);
       }
     },
-    [clearCompiledVideo],
+    [clips, scene, clearCompiledVideo],
   );
 
   const handleGoToVideoStep = async () => {
     setStep(4);
     setMaxUnlockedStep((prev) => (prev < 4 ? 4 : prev));
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    setBeats(cloneFixedStoryboardBeats());
-    if (clips.length !== FIXED_STORYBOARD_BEATS.length) {
-      setClips(cloneFixedVoiceClips());
-    }
-    setMaxUnlockedStep((prev) => (prev < 5 ? 5 : prev));
+    await syncVoicesForBeats(beatsRef.current, false);
   };
 
   const persistPinRecord = useCallback(
@@ -326,6 +486,7 @@ export default function App() {
             : hasVideoBlob
               ? compiledHasBgm
               : undefined,
+        hasCustomScriptEdits,
       };
       await savePinnedFilmLocal(record);
       try {
@@ -336,7 +497,16 @@ export default function App() {
       setPinnedFilm(record);
       return record;
     },
-    [expressions, scene, beats, clips, creditName, compiledMimeType, compiledHasBgm],
+    [
+      expressions,
+      scene,
+      beats,
+      clips,
+      creditName,
+      compiledMimeType,
+      compiledHasBgm,
+      hasCustomScriptEdits,
+    ],
   );
 
   const handlePinFilm = useCallback(
@@ -546,7 +716,11 @@ export default function App() {
           <StoryboardStep
             beats={beats}
             expressions={expressions}
+            protagonistName={scene.protagonistName}
             errorMessage={errorMessage}
+            onEditBeat={handleEditBeat}
+            onResetBeat={handleResetBeat}
+            onResetAllBeats={handleResetAllBeats}
             onBack={() => {
               setStep(2);
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -570,11 +744,12 @@ export default function App() {
             isSavingPin={isSavingPin}
             isTranslatingKorean={isTranslatingKorean}
             isBgmEnabled={isBgmEnabled}
+            hasEditedScript={hasCustomScriptEdits}
             errorMessage={errorMessage}
             onToggleBgm={setIsBgmEnabled}
             onRequestKoreanTranslation={() => void ensureKoreanTranslations()}
             onRegenerateVoices={() =>
-              generateAllBeatVoices(clips.length === beats.length)
+              void syncVoicesForBeats(beatsRef.current, hasCustomScriptEdits)
             }
             onCompileAndFinish={() => handleCompileVideo(true)}
             onPinAndFinish={() => handlePinFilm(true)}

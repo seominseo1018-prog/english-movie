@@ -278,10 +278,30 @@ export const FIXED_STORYBOARD_BEATS: StoryboardBeat[] = [
 ];
 
 export const FIXED_VOICE_CLIPS: BeatAudioClip[] = [
-  { beatId: 'hook', audioDataUrl: '/src/assets/audio/beat-hook.wav', durationSec: 7 },
-  { beatId: 'problem', audioDataUrl: '/src/assets/audio/beat-problem.wav', durationSec: 8 },
-  { beatId: 'turn', audioDataUrl: '/src/assets/audio/beat-turn.wav', durationSec: 8 },
-  { beatId: 'close', audioDataUrl: '/src/assets/audio/beat-close.wav', durationSec: 7 },
+  {
+    beatId: 'hook',
+    audioDataUrl: '/src/assets/audio/beat-hook.wav',
+    durationSec: 7,
+    spokenText: FIXED_STORYBOARD_BEATS[0].subtitles,
+  },
+  {
+    beatId: 'problem',
+    audioDataUrl: '/src/assets/audio/beat-problem.wav',
+    durationSec: 8,
+    spokenText: FIXED_STORYBOARD_BEATS[1].subtitles,
+  },
+  {
+    beatId: 'turn',
+    audioDataUrl: '/src/assets/audio/beat-turn.wav',
+    durationSec: 8,
+    spokenText: FIXED_STORYBOARD_BEATS[2].subtitles,
+  },
+  {
+    beatId: 'close',
+    audioDataUrl: '/src/assets/audio/beat-close.wav',
+    durationSec: 7,
+    spokenText: FIXED_STORYBOARD_BEATS[3].subtitles,
+  },
 ];
 
 export function cloneFixedStoryboardBeats(): StoryboardBeat[] {

@@ -68,6 +68,7 @@ export interface BeatAudioClip {
   beatId: BeatId;
   audioDataUrl: string;
   durationSec: number;
+  spokenText?: string;
 }
 
 export type StepId = 1 | 2 | 3 | 4 | 5;
@@ -84,4 +85,5 @@ export interface PinnedFilmRecord {
   compiledBlob?: Blob | null;
   hasServerVideo?: boolean;
   hasBgm?: boolean;
+  hasCustomScriptEdits?: boolean;
 }
