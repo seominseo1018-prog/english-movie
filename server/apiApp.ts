@@ -2,10 +2,10 @@ import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
@@ -20,7 +20,7 @@ function getAiClient(): GoogleGenAI {
 }
 
 function getBetaAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
@@ -91,7 +91,16 @@ function isDailyQuotaError(err: unknown): boolean {
   return false;
 }
 
+function isTimeoutError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return msg.includes('timed out') || msg.includes('timeout');
+}
+
 function markModelQuotaCooldown(model: string, err: unknown): void {
+  if (isTimeoutError(err)) {
+    modelQuotaCooldownUntil.set(getCooldownKey(model), Date.now() + 5 * 60 * 1000);
+    return;
+  }
   if (!isDailyQuotaError(err)) return;
   const msg = String((err as any)?.message || '');
   const retryMatch = msg.match(/retryDelay["']?\s*:\s*["']?(\d+)s/i);
@@ -131,7 +140,7 @@ async function withRetry<T>(
       return await fn();
     } catch (err) {
       lastErr = err;
-      if (isDailyQuotaError(err) || !isTransientError(err) || attempt === maxAttempts) {
+      if (isDailyQuotaError(err) || isTimeoutError(err) || !isTransientError(err) || attempt === maxAttempts) {
         throw err;
       }
       const baseDelay = 700 * Math.pow(2, attempt - 1);
@@ -205,19 +214,25 @@ async function generateStructuredJson(
     }
 
     try {
+      const effectiveConfig =
+        model === 'gemini-4-hydrogen' && !config.thinkingConfig
+          ? { ...config, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+          : config;
+      const attemptTimeoutMs = hasFallback ? 8500 : 18000;
+
       return await withRetry(
         () =>
           withAttemptTimeout(
             ai.models.generateContent({
               model,
               contents,
-              config,
+              config: effectiveConfig,
             }),
-            15000,
+            attemptTimeoutMs,
             `storyboard:${model}`,
           ),
         `storyboard:${model}`,
-        isModelOnQuotaCooldown(model) ? 1 : 2,
+        hasFallback ? 1 : 2,
       );
     } catch (err) {
       lastErr = err;
