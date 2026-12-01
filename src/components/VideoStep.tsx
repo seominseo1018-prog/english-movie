@@ -96,7 +96,7 @@ export function VideoStep({
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#DDD7CB] bg-white px-4 py-2 text-sm font-semibold text-[#1F2933] transition-colors hover:bg-[#F1EEE7] disabled:opacity-50 whitespace-nowrap shrink-0"
         >
           <RefreshCw className={`h-4 w-4 ${isGeneratingAudio ? 'animate-spin' : ''}`} />
-          <span>Regenerate English Voices</span>
+          <span>Reload Fixed Voice</span>
         </button>
       </div>
 

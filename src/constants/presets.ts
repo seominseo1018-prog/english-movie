@@ -1,4 +1,11 @@
-import type { ExpressionItem, FilmStyleId, PaletteId, SceneConfig } from '../types';
+import type {
+  BeatAudioClip,
+  ExpressionItem,
+  FilmStyleId,
+  PaletteId,
+  SceneConfig,
+  StoryboardBeat,
+} from '../types';
 
 export const COVER_IMAGE_URL = '/src/assets/images/adversity_cover_1796113071275.jpg';
 
@@ -170,3 +177,121 @@ export const PLACE_SUGGESTIONS = [
   'Quiet study cafe near campus',
   'University library reading room',
 ];
+
+export const FIXED_STORYBOARD_BEATS: StoryboardBeat[] = [
+  {
+    id: 'hook',
+    label: 'Hook',
+    timeRange: '0-7s',
+    startSec: 0,
+    endSec: 7,
+    durationSec: 7,
+    sceneDescription:
+      'Jiwoo trips and falls down in the university interview hallway, shocked and embarrassed as her folder slips from her hand.',
+    englishLines:
+      'Jiwoo: Oh no, I totally messed up. My dream of getting this job is truly gone now.',
+    subtitles:
+      'Oh no, I totally messed up. My dream of getting this job is truly gone now.',
+    koreanTranslation:
+      '아, 완전히 망쳤어. 이 일자리를 얻겠다는 내 꿈은 이제 정말 끝났구나.',
+    usedExpressions: ['I totally messed up.'],
+    visualCue: {
+      locationType: 'hallway',
+      action: 'tripping',
+      mood: 'shocked',
+      cameraMotion: 'zoom_in',
+      hasSecondCharacter: false,
+    },
+  },
+  {
+    id: 'problem',
+    label: 'Problem',
+    timeRange: '7-15s',
+    startSec: 7,
+    endSec: 15,
+    durationSec: 8,
+    sceneDescription:
+      'Moments earlier in the hallway right before the interview, Jiwoo waits nervously, takes a slow deep breath, and calms herself.',
+    englishLines:
+      'Jiwoo: I’ve got butterflies about the interview today. I need to be calm and keep breathing deep.',
+    subtitles:
+      'I’ve got butterflies about the interview today. I need to be calm and keep breathing deep.',
+    koreanTranslation:
+      '오늘 면접 때문에 속이 울렁거릴 만큼 긴장돼. 침착하게 마음을 가다듬고 깊게 숨을 계속 쉬어야겠어.',
+    usedExpressions: ['I’ve got butterflies about the interview'],
+    visualCue: {
+      locationType: 'hallway',
+      action: 'nervous_breathing',
+      mood: 'nervous',
+      cameraMotion: 'steady',
+      hasSecondCharacter: false,
+    },
+  },
+  {
+    id: 'turn',
+    label: 'Turn',
+    timeRange: '15-23s',
+    startSec: 15,
+    endSec: 23,
+    durationSec: 8,
+    sceneDescription:
+      'Inside the interview room, Jiwoo stumbles briefly, catches her balance, and stands tall with calm determination before the interviewer.',
+    englishLines:
+      'Jiwoo: Even after facing such sudden adversity, I will stand tall and perform my best today truly.',
+    subtitles:
+      'Even after facing such sudden adversity, I will stand tall and perform my best today truly.',
+    koreanTranslation:
+      '이렇게 갑작스러운 역경에 직면하더라도, 난 당당히 일어나 오늘 정말 최선을 다할 거야.',
+    usedExpressions: ['adversity'],
+    visualCue: {
+      locationType: 'interview_room',
+      action: 'stumbling_then_standing',
+      mood: 'determined',
+      cameraMotion: 'tilt_up',
+      hasSecondCharacter: true,
+    },
+  },
+  {
+    id: 'close',
+    label: 'Close',
+    timeRange: '23-30s',
+    startSec: 23,
+    endSec: 30,
+    durationSec: 7,
+    sceneDescription:
+      'Jiwoo reads the acceptance message on her phone screen in disbelief and bursts into a bright, joyful smile.',
+    englishLines:
+      'Jiwoo: This feels surreal. I can’t stop smiling because I actually got the position after all yes.',
+    subtitles:
+      'This feels surreal. I can’t stop smiling because I actually got the position after all yes.',
+    koreanTranslation:
+      '이게 꿈만 같아. 결국 진짜로 합격했다니 웃음이 멈추질 않아, 진짜 해냈어!',
+    usedExpressions: ['Surreal', 'I can’t stop smiling'],
+    visualCue: {
+      locationType: 'interview_room',
+      action: 'reading_phone_smiling',
+      mood: 'joyful',
+      cameraMotion: 'zoom_in',
+      hasSecondCharacter: false,
+    },
+  },
+];
+
+export const FIXED_VOICE_CLIPS: BeatAudioClip[] = [
+  { beatId: 'hook', audioDataUrl: '/src/assets/audio/beat-hook.wav', durationSec: 7 },
+  { beatId: 'problem', audioDataUrl: '/src/assets/audio/beat-problem.wav', durationSec: 8 },
+  { beatId: 'turn', audioDataUrl: '/src/assets/audio/beat-turn.wav', durationSec: 8 },
+  { beatId: 'close', audioDataUrl: '/src/assets/audio/beat-close.wav', durationSec: 7 },
+];
+
+export function cloneFixedStoryboardBeats(): StoryboardBeat[] {
+  return FIXED_STORYBOARD_BEATS.map((b) => ({
+    ...b,
+    usedExpressions: [...b.usedExpressions],
+    visualCue: { ...b.visualCue },
+  }));
+}
+
+export function cloneFixedVoiceClips(): BeatAudioClip[] {
+  return FIXED_VOICE_CLIPS.map((c) => ({ ...c }));
+}

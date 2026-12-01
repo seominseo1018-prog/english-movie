@@ -3,13 +3,8 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Edit3,
-  Loader2,
-  RefreshCw,
+  Lock,
 } from 'lucide-react';
-import { useState } from 'react';
 import type { BeatId, ExpressionItem, StoryboardBeat } from '../types';
 import {
   countTotalSubtitleWords,
@@ -21,11 +16,7 @@ import { HighlightedText } from './HighlightedText';
 interface StoryboardStepProps {
   beats: StoryboardBeat[];
   expressions: ExpressionItem[];
-  regeneratingBeatId: BeatId | null;
   errorMessage: string | null;
-  onUpdateBeat: (beatId: BeatId, patch: Partial<StoryboardBeat>) => void;
-  onSwapBeats: (indexA: number, indexB: number) => void;
-  onRegenerateBeat: (beatId: BeatId) => void;
   onBack: () => void;
   onNext: () => void;
 }
@@ -33,16 +24,10 @@ interface StoryboardStepProps {
 export function StoryboardStep({
   beats,
   expressions,
-  regeneratingBeatId,
   errorMessage,
-  onUpdateBeat,
-  onSwapBeats,
-  onRegenerateBeat,
   onBack,
   onNext,
 }: StoryboardStepProps) {
-  const [editingBeatId, setEditingBeatId] = useState<BeatId | null>(null);
-
   const totalWords = countTotalSubtitleWords(beats);
   const wordCountInRange = totalWords >= 60 && totalWords <= 70;
   const { matchedIds, missing } = findMatchedExpressions(beats, expressions);
@@ -53,12 +38,16 @@ export function StoryboardStep({
       {/* Header & Metrics */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-2 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#2F6B57]/30 bg-[#E8F1ED] px-3 py-1 text-xs font-semibold text-[#1F4E3F]">
+            <Lock className="h-3.5 w-3.5" />
+            <span>고정 대본 · 모든 영상에서 대본·자막·음성 동일 유지</span>
+          </div>
           <h1 className="text-2xl font-bold tracking-tight text-[#1F2933] sm:text-3xl">
             30-second storyboard
           </h1>
           <p className="text-base leading-relaxed text-[#52606D] sm:text-lg">
-            Review the 4 beats below. Every expression you added is highlighted. You can
-            edit any text directly or regenerate a single beat.
+            Review the locked 4-beat script below. Every video keeps these exact spoken
+            lines, subtitles, and consistent English voice.
           </p>
         </div>
 
@@ -130,9 +119,7 @@ export function StoryboardStep({
 
       {/* 4 Beat Cards */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {beats.map((beat, idx) => {
-          const isEditing = editingBeatId === beat.id;
-          const isRegenerating = regeneratingBeatId === beat.id;
+        {beats.map((beat) => {
           const beatWords = countWords(beat.subtitles);
 
           return (
@@ -150,137 +137,53 @@ export function StoryboardStep({
                     <h2 className="text-xl font-bold text-[#1F2933]">{beat.label}</h2>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => onSwapBeats(idx, idx - 1)}
-                      aria-label={`Move ${beat.label} earlier`}
-                      title="Move to earlier slot"
-                      className="inline-flex min-h-[44px] min-w-[40px] items-center justify-center rounded-xl border border-[#DDD7CB] bg-[#FAF9F6] text-[#1F2933] transition-colors hover:bg-[#EFECE4] disabled:opacity-35"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === beats.length - 1}
-                      onClick={() => onSwapBeats(idx, idx + 1)}
-                      aria-label={`Move ${beat.label} later`}
-                      title="Move to later slot"
-                      className="inline-flex min-h-[44px] min-w-[40px] items-center justify-center rounded-xl border border-[#DDD7CB] bg-[#FAF9F6] text-[#1F2933] transition-colors hover:bg-[#EFECE4] disabled:opacity-35"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingBeatId(isEditing ? null : beat.id)
-                      }
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DDD7CB] bg-[#FAF9F6] px-3.5 py-2 text-sm font-semibold text-[#1F2933] transition-colors hover:bg-[#EFECE4] whitespace-nowrap"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                      <span>{isEditing ? 'Done' : 'Edit'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={regeneratingBeatId !== null}
-                      onClick={() => onRegenerateBeat(beat.id)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DDD7CB] bg-white px-3.5 py-2 text-sm font-semibold text-[#2F6B57] transition-colors hover:bg-[#E8F1ED] disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {isRegenerating ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-4 w-4" />
-                      )}
-                      <span>{isRegenerating ? 'Rewriting...' : 'Regenerate'}</span>
-                    </button>
-                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F3F1EC] px-3 py-1.5 text-xs font-semibold text-[#52606D]">
+                    <Lock className="h-3.5 w-3.5 text-[#2F6B57]" />
+                    <span>Fixed Script</span>
+                  </span>
                 </div>
 
-                {isEditing ? (
-                  <div className="space-y-4">
-                    <div>
-                      <label className="mb-1.5 block text-sm font-semibold text-[#1F2933]">
-                        Scene description
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={beat.sceneDescription}
-                        onChange={(e) =>
-                          onUpdateBeat(beat.id, { sceneDescription: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-[#D8D2C5] bg-[#FAF9F6] px-3.5 py-2.5 text-base text-[#1F2933] focus:border-[#2F6B57] focus:bg-white focus:outline-none"
-                      />
+                <div className="space-y-4">
+                  <div>
+                    <div className="text-xs font-semibold tracking-wide text-[#64748B]">
+                      Scene description
                     </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-sm font-semibold text-[#1F2933]">
-                        English lines
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={beat.englishLines}
-                        onChange={(e) =>
-                          onUpdateBeat(beat.id, { englishLines: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-[#D8D2C5] bg-[#FAF9F6] px-3.5 py-2.5 text-base text-[#1F2933] focus:border-[#2F6B57] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-sm font-semibold text-[#1F2933]">
-                        Spoken subtitles (exact voice words)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={beat.subtitles}
-                        onChange={(e) =>
-                          onUpdateBeat(beat.id, { subtitles: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-[#D8D2C5] bg-[#FAF9F6] px-3.5 py-2.5 text-base text-[#1F2933] focus:border-[#2F6B57] focus:bg-white focus:outline-none"
-                      />
-                    </div>
+                    <p className="mt-1 text-base leading-relaxed text-[#334E68]">
+                      {beat.sceneDescription}
+                    </p>
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div>
-                      <div className="text-xs font-semibold tracking-wide text-[#64748B]">
-                        Scene description
-                      </div>
-                      <p className="mt-1 text-base leading-relaxed text-[#334E68]">
-                        {beat.sceneDescription}
-                      </p>
-                    </div>
 
-                    <div>
-                      <div className="text-xs font-semibold tracking-wide text-[#64748B]">
-                        English lines
-                      </div>
-                      <p className="mt-1 whitespace-pre-line text-base font-medium leading-relaxed text-[#1F2933]">
-                        <HighlightedText
-                          text={beat.englishLines}
-                          expressions={validExpressions}
-                        />
-                      </p>
+                  <div>
+                    <div className="text-xs font-semibold tracking-wide text-[#64748B]">
+                      English lines
                     </div>
-
-                    <div className="rounded-xl bg-[#F8F6F1] p-3.5">
-                      <div className="text-xs font-semibold tracking-wide text-[#64748B]">
-                        Burned-in subtitles
-                      </div>
-                      <p className="mt-1 font-serif text-base font-medium leading-relaxed text-[#1F2933]">
-                        “
-                        <HighlightedText
-                          text={beat.subtitles}
-                          expressions={validExpressions}
-                        />
-                        ”
-                      </p>
-                    </div>
+                    <p className="mt-1 whitespace-pre-line text-base font-medium leading-relaxed text-[#1F2933]">
+                      <HighlightedText
+                        text={beat.englishLines}
+                        expressions={validExpressions}
+                      />
+                    </p>
                   </div>
-                )}
+
+                  <div className="rounded-xl bg-[#F8F6F1] p-3.5 space-y-1.5">
+                    <div className="text-xs font-semibold tracking-wide text-[#64748B]">
+                      Burned-in subtitles (exact voice)
+                    </div>
+                    <p className="font-serif text-base font-medium leading-relaxed text-[#1F2933]">
+                      “
+                      <HighlightedText
+                        text={beat.subtitles}
+                        expressions={validExpressions}
+                      />
+                      ”
+                    </p>
+                    {beat.koreanTranslation && (
+                      <p className="text-sm text-[#52606D]">
+                        {beat.koreanTranslation}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
             </article>
           );

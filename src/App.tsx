@@ -6,6 +6,9 @@ import { SceneStyleStep } from './components/SceneStyleStep';
 import { StoryboardStep } from './components/StoryboardStep';
 import { VideoStep } from './components/VideoStep';
 import {
+  cloneFixedStoryboardBeats,
+  cloneFixedVoiceClips,
+  FIXED_STORYBOARD_BEATS,
   PALETTE_OPTIONS,
   SAMPLE_EXPRESSIONS,
   SAMPLE_SCENE,
@@ -44,11 +47,10 @@ export default function App() {
 
   const [expressions, setExpressions] = useState<ExpressionItem[]>(SAMPLE_EXPRESSIONS);
   const [scene, setScene] = useState<SceneConfig>(SAMPLE_SCENE);
-  const [beats, setBeats] = useState<StoryboardBeat[]>([]);
-  const [clips, setClips] = useState<BeatAudioClip[]>([]);
+  const [beats, setBeats] = useState<StoryboardBeat[]>(() => cloneFixedStoryboardBeats());
+  const [clips, setClips] = useState<BeatAudioClip[]>(() => cloneFixedVoiceClips());
 
   const [isGeneratingStoryboard, setIsGeneratingStoryboard] = useState(false);
-  const [regeneratingBeatId, setRegeneratingBeatId] = useState<BeatId | null>(null);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const [audioProgressLabel, setAudioProgressLabel] = useState('');
   const [isCompilingVideo, setIsCompilingVideo] = useState(false);
@@ -100,18 +102,24 @@ export default function App() {
   const applyFilmRecord = useCallback(
     (record: PinnedFilmRecord) => {
       clearCompiledVideo();
+      const matchesFixedScript =
+        record.beats.length === FIXED_STORYBOARD_BEATS.length &&
+        record.beats.every(
+          (b, idx) => b.subtitles === FIXED_STORYBOARD_BEATS[idx].subtitles,
+        );
+
       setExpressions(record.expressions);
       setScene(record.scene);
-      setBeats(record.beats);
-      setClips(record.clips);
+      setBeats(cloneFixedStoryboardBeats());
+      setClips(cloneFixedVoiceClips());
       setCreditName(record.creditName || 'Minseo Seo');
       setCompiledMimeType(record.compiledMimeType || 'video/webm');
-      if (record.compiledBlob) {
+      if (record.compiledBlob && matchesFixedScript && record.hasBgm) {
         const blobUrl = URL.createObjectURL(record.compiledBlob);
         compiledBlobRef.current = record.compiledBlob;
         compiledUrlRef.current = blobUrl;
         setCompiledVideoUrl(blobUrl);
-        setCompiledHasBgm(Boolean(record.hasBgm));
+        setCompiledHasBgm(true);
       } else {
         setCompiledHasBgm(false);
       }
@@ -248,8 +256,8 @@ export default function App() {
   const handleLoadSample = () => {
     setExpressions(SAMPLE_EXPRESSIONS.map((e) => ({ ...e })));
     setScene({ ...SAMPLE_SCENE });
-    setBeats([]);
-    setClips([]);
+    setBeats(cloneFixedStoryboardBeats());
+    setClips(cloneFixedVoiceClips());
     clearCompiledVideo();
     setErrorMessage(null);
   };
@@ -258,183 +266,42 @@ export default function App() {
     setErrorMessage(null);
     setIsGeneratingStoryboard(true);
     try {
-      const validExpressions = expressions.filter(
-        (e) => e.expression.trim().length > 0 && e.movie.trim().length > 0,
-      );
-      const data = await safeFetchJson<{ beats: StoryboardBeat[] }>(
-        '/api/storyboard/generate',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expressions: validExpressions, scene }),
-        },
-        'Could not generate storyboard.',
-      );
-      setBeats(data.beats);
-      setClips([]);
+      setBeats(cloneFixedStoryboardBeats());
+      setClips(cloneFixedVoiceClips());
       clearCompiledVideo();
       setMaxUnlockedStep((prev) => (prev < 3 ? 3 : prev));
       setStep(3);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to generate storyboard.');
     } finally {
       setIsGeneratingStoryboard(false);
     }
   };
 
-  const handleUpdateBeat = (beatId: BeatId, patch: Partial<StoryboardBeat>) => {
-    setBeats((prev) =>
-      prev.map((b) => {
-        if (b.id !== beatId) return b;
-        const next: StoryboardBeat = { ...b, ...patch };
-        if (
-          patch.subtitles !== undefined &&
-          patch.subtitles !== b.subtitles &&
-          patch.koreanTranslation === undefined
-        ) {
-          next.koreanTranslation = undefined;
-        }
-        return next;
-      }),
-    );
-    setClips([]);
-    clearCompiledVideo();
-  };
-
-  const handleSwapBeats = (indexA: number, indexB: number) => {
-    setBeats((prev) => {
-      if (
-        indexA < 0 ||
-        indexB < 0 ||
-        indexA >= prev.length ||
-        indexB >= prev.length
-      ) {
-        return prev;
-      }
-      const next = prev.map((b) => ({ ...b }));
-      const a = next[indexA];
-      const b = next[indexB];
-      const swapFields = (
-        target: StoryboardBeat,
-        source: StoryboardBeat,
-      ): StoryboardBeat => ({
-        ...target,
-        sceneDescription: source.sceneDescription,
-        englishLines: source.englishLines,
-        subtitles: source.subtitles,
-        koreanTranslation: source.koreanTranslation,
-        usedExpressions: source.usedExpressions,
-        visualCue: source.visualCue,
-      });
-      next[indexA] = swapFields(a, prev[indexB]);
-      next[indexB] = swapFields(b, prev[indexA]);
-      return next;
-    });
-    setClips([]);
-    clearCompiledVideo();
-  };
-
-  const handleRegenerateBeat = async (beatId: BeatId) => {
-    setErrorMessage(null);
-    setRegeneratingBeatId(beatId);
-    try {
-      const validExpressions = expressions.filter(
-        (e) => e.expression.trim().length > 0 && e.movie.trim().length > 0,
-      );
-      const data = await safeFetchJson<{ beat: StoryboardBeat }>(
-        '/api/storyboard/regenerate-beat',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            beatId,
-            expressions: validExpressions,
-            scene,
-            allBeats: beats,
-          }),
-        },
-        'Failed to regenerate beat.',
-      );
-      setBeats((prev) =>
-        prev.map((b) => (b.id === beatId ? data.beat : b)),
-      );
-      setClips([]);
-      clearCompiledVideo();
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to regenerate beat.');
-    } finally {
-      setRegeneratingBeatId(null);
-    }
-  };
-
   const generateAllBeatVoices = useCallback(
-    async (forceReset = false) => {
+    async (_forceReset = false) => {
       setErrorMessage(null);
       setIsGeneratingAudio(true);
       clearCompiledVideo();
-
-      const currentClips = new Map<BeatId, BeatAudioClip>(
-        forceReset ? [] : clips.map((c) => [c.beatId, c]),
-      );
-      if (forceReset) {
-        setClips([]);
-      }
-
       try {
-        for (let i = 0; i < beats.length; i++) {
-          const beat = beats[i];
-          if (currentClips.has(beat.id)) continue;
-
-          setAudioProgressLabel(
-            `Recording ${beat.label} voice (${i + 1} of ${beats.length})...`,
-          );
-
-          const data = await safeFetchJson<{ audioDataUrl: string }>(
-            '/api/tts/beat',
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                beatId: beat.id,
-                englishLines: beat.englishLines,
-                subtitles: beat.subtitles,
-                protagonistName: scene.protagonistName,
-              }),
-            },
-            `Voice failed for ${beat.label}.`,
-          );
-
-          currentClips.set(beat.id, {
-            beatId: beat.id,
-            audioDataUrl: data.audioDataUrl,
-            durationSec: beat.durationSec,
-          });
-
-          const orderedPartial = beats
-            .map((b) => currentClips.get(b.id))
-            .filter((x): x is BeatAudioClip => Boolean(x));
-          setClips(orderedPartial);
-        }
-
+        setAudioProgressLabel('Loading fixed English voice tracks...');
+        setClips(cloneFixedVoiceClips());
         setMaxUnlockedStep((prev) => (prev < 5 ? 5 : prev));
-      } catch (err: any) {
-        setErrorMessage(err?.message || 'Failed to generate English voice tracks.');
       } finally {
         setIsGeneratingAudio(false);
       }
     },
-    [beats, clips, scene.protagonistName, clearCompiledVideo],
+    [clearCompiledVideo],
   );
 
   const handleGoToVideoStep = async () => {
     setStep(4);
     setMaxUnlockedStep((prev) => (prev < 4 ? 4 : prev));
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    void ensureKoreanTranslations(beats);
-    if (clips.length !== beats.length) {
-      await generateAllBeatVoices(false);
+    setBeats(cloneFixedStoryboardBeats());
+    if (clips.length !== FIXED_STORYBOARD_BEATS.length) {
+      setClips(cloneFixedVoiceClips());
     }
+    setMaxUnlockedStep((prev) => (prev < 5 ? 5 : prev));
   };
 
   const persistPinRecord = useCallback(
@@ -552,9 +419,10 @@ export default function App() {
   const handleStartNewFilm = () => {
     setStep(1);
     setMaxUnlockedStep(2);
-    setBeats([]);
-    setClips([]);
+    setBeats(cloneFixedStoryboardBeats());
+    setClips(cloneFixedVoiceClips());
     clearCompiledVideo();
+    setCompiledHasBgm(false);
     setErrorMessage(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -678,11 +546,7 @@ export default function App() {
           <StoryboardStep
             beats={beats}
             expressions={expressions}
-            regeneratingBeatId={regeneratingBeatId}
             errorMessage={errorMessage}
-            onUpdateBeat={handleUpdateBeat}
-            onSwapBeats={handleSwapBeats}
-            onRegenerateBeat={handleRegenerateBeat}
             onBack={() => {
               setStep(2);
               window.scrollTo({ top: 0, behavior: 'smooth' });

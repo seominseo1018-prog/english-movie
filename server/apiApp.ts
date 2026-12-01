@@ -316,6 +316,105 @@ const BEAT_META: Record<
   close: { label: 'Close', timeRange: '23-30s', startSec: 23, endSec: 30, durationSec: 7 },
 };
 
+const FIXED_SERVER_BEATS: BeatDto[] = [
+  {
+    id: 'hook',
+    label: 'Hook',
+    timeRange: '0-7s',
+    startSec: 0,
+    endSec: 7,
+    durationSec: 7,
+    sceneDescription:
+      'Jiwoo trips and falls down in the university interview hallway, shocked and embarrassed as her folder slips from her hand.',
+    englishLines:
+      'Jiwoo: Oh no, I totally messed up. My dream of getting this job is truly gone now.',
+    subtitles:
+      'Oh no, I totally messed up. My dream of getting this job is truly gone now.',
+    koreanTranslation:
+      '아, 완전히 망쳤어. 이 일자리를 얻겠다는 내 꿈은 이제 정말 끝났구나.',
+    usedExpressions: ['I totally messed up.'],
+    visualCue: {
+      locationType: 'hallway',
+      action: 'tripping',
+      mood: 'shocked',
+      cameraMotion: 'zoom_in',
+      hasSecondCharacter: false,
+    },
+  },
+  {
+    id: 'problem',
+    label: 'Problem',
+    timeRange: '7-15s',
+    startSec: 7,
+    endSec: 15,
+    durationSec: 8,
+    sceneDescription:
+      'Moments earlier in the hallway right before the interview, Jiwoo waits nervously, takes a slow deep breath, and calms herself.',
+    englishLines:
+      'Jiwoo: I’ve got butterflies about the interview today. I need to be calm and keep breathing deep.',
+    subtitles:
+      'I’ve got butterflies about the interview today. I need to be calm and keep breathing deep.',
+    koreanTranslation:
+      '오늘 면접 때문에 속이 울렁거릴 만큼 긴장돼. 침착하게 마음을 가다듬고 깊게 숨을 계속 쉬어야겠어.',
+    usedExpressions: ['I’ve got butterflies about the interview'],
+    visualCue: {
+      locationType: 'hallway',
+      action: 'nervous_breathing',
+      mood: 'nervous',
+      cameraMotion: 'steady',
+      hasSecondCharacter: false,
+    },
+  },
+  {
+    id: 'turn',
+    label: 'Turn',
+    timeRange: '15-23s',
+    startSec: 15,
+    endSec: 23,
+    durationSec: 8,
+    sceneDescription:
+      'Inside the interview room, Jiwoo stumbles briefly, catches her balance, and stands tall with calm determination before the interviewer.',
+    englishLines:
+      'Jiwoo: Even after facing such sudden adversity, I will stand tall and perform my best today truly.',
+    subtitles:
+      'Even after facing such sudden adversity, I will stand tall and perform my best today truly.',
+    koreanTranslation:
+      '이렇게 갑작스러운 역경에 직면하더라도, 난 당당히 일어나 오늘 정말 최선을 다할 거야.',
+    usedExpressions: ['adversity'],
+    visualCue: {
+      locationType: 'interview_room',
+      action: 'stumbling_then_standing',
+      mood: 'determined',
+      cameraMotion: 'tilt_up',
+      hasSecondCharacter: true,
+    },
+  },
+  {
+    id: 'close',
+    label: 'Close',
+    timeRange: '23-30s',
+    startSec: 23,
+    endSec: 30,
+    durationSec: 7,
+    sceneDescription:
+      'Jiwoo reads the acceptance message on her phone screen in disbelief and bursts into a bright, joyful smile.',
+    englishLines:
+      'Jiwoo: This feels surreal. I can’t stop smiling because I actually got the position after all yes.',
+    subtitles:
+      'This feels surreal. I can’t stop smiling because I actually got the position after all yes.',
+    koreanTranslation:
+      '이게 꿈만 같아. 결국 진짜로 합격했다니 웃음이 멈추질 않아, 진짜 해냈어!',
+    usedExpressions: ['Surreal', 'I can’t stop smiling'],
+    visualCue: {
+      locationType: 'interview_room',
+      action: 'reading_phone_smiling',
+      mood: 'joyful',
+      cameraMotion: 'zoom_in',
+      hasSecondCharacter: false,
+    },
+  },
+];
+
 function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
@@ -492,217 +591,28 @@ export function createApiApp(mountFallbacks = false): express.Express {
     });
   });
 
-  app.post('/api/storyboard/generate', async (req, res) => {
-    try {
-      const { expressions, scene } = req.body as {
-        expressions: ExpressionInput[];
-        scene: SceneInput;
-      };
-
-      if (!Array.isArray(expressions) || expressions.length < 5) {
-        return res.status(400).json({ error: 'Please provide at least 5 English expressions.' });
-      }
-
-      const ai = getAiClient();
-
-      const beatAssignments = [
-        expressions[0] ? `Beat 1 ("hook", 0-7s): MUST use "${expressions[0].expression.trim()}"` : '',
-        expressions[1] ? `Beat 2 ("problem", 7-15s): MUST use "${expressions[1].expression.trim()}"` : '',
-        expressions[2] ? `Beat 3 ("turn", 15-23s): MUST use "${expressions[2].expression.trim()}"` : '',
-        expressions.length >= 4
-          ? `Beat 4 ("close", 23-30s): MUST use ${expressions
-              .slice(3)
-              .map((e) => `"${e.expression.trim()}"`)
-              .join(', ')}`
-          : '',
-      ]
-        .filter(Boolean)
-        .join('\n   ');
-
-      const expressionListText = expressions
-        .map(
-          (e, i) =>
-            `${i + 1}. Exact expression: "${e.expression.trim()}" | Korean meaning: "${e.koreanMeaning.trim()}" | Movie inspiration: "${e.movie.trim()}"`,
-        )
-        .join('\n');
-
-      const buildPrompt = (extraFixNote = '') => `
-Write a cohesive, warm, family-friendly 30-second animated short-film storyboard for Korean university students learning everyday English.
-
-SCENE SETTINGS:
-- Place: ${scene.place}
-- Characters: ${scene.characters} (Main character: ${scene.protagonistName}, wearing ${scene.outfitDescription})
-- Situation: ${scene.situation}
-- Visual Style: ${scene.style}
-
-REQUIRED EXPRESSIONS IN EXACT BEAT ORDER (MUST USE EVERY SINGLE ONE EXACTLY AS TYPED):
-${expressionListText}
-
-BEAT-BY-BEAT EXPRESSION ASSIGNMENT (DO NOT REORDER):
-   ${beatAssignments}
-
-STRICT RULES:
-1. Split the 30-second story into exactly 4 beats in this EXACT order:
-   - id: "hook" (0-7s Hook) -> Dramatic cold-open hook (e.g., tripping/falling down or key shock moment) using Expression #1. Do NOT move the Hook after Problem even if it happens chronologically later (flash-forward Hook is intentional!).
-   - id: "problem" (7-15s Problem) -> Nervous tension right before/leading into the challenge using Expression #2.
-   - id: "turn" (15-23s Turn) -> Turning point: facing the awkward stumble/obstacle and standing back up with confidence using Expression #3.
-   - id: "close" (23-30s Close) -> Happy resolution / acceptance / joyful smile using Expression #4+.
-2. Every required expression listed above MUST appear VERBATIM (exact spelling, capitalization, and punctuation) inside both "englishLines" and "subtitles" in its assigned beat. Do NOT alter, paraphrase, or split any expression.
-3. Keep the TOTAL word count of "subtitles" across all 4 beats strictly between 60 and 70 words (target 63 to 67 words total, roughly 15 to 17 words per beat).
-4. "subtitles" must contain ONLY the clean spoken English words that the voice actor speaks word-for-word. Do NOT put speaker names ("Jiwoo:", "Interviewer:") or parenthetical actions ("(cry)", "(stand up)") inside "subtitles".
-5. "englishLines" should have the exact same spoken words (optionally with speaker prefixes like "${scene.protagonistName}: " if two people talk).
-6. Maintain complete continuity of characters, outfits (${scene.outfitDescription}), and setting across all 4 beats.
-7. For "koreanTranslation", provide a complete, natural Korean translation covering EVERY sentence and meaning in "subtitles" (do NOT translate only one keyword—translate the entire spoken subtitle text for the beat).
-8. Family-friendly only. NO real people, NO celebrities, NO copyrighted movie character names, NO brand logos.
-${extraFixNote}
-`;
-
-      const response = await generateStructuredJson(ai, buildPrompt(), {
-        systemInstruction:
-          'You are a friendly short-film screenwriter helping Korean university students practice natural everyday English. Always satisfy exact verbatim expression inclusion and the strict 60-70 total subtitle word budget.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            beats: {
-              type: Type.ARRAY,
-              items: beatSchema,
-            },
-          },
-          required: ['beats'],
-        },
-      });
-
-      const parsed = JSON.parse((response.text ?? '{"beats":[]}').trim());
-      const beatOrder: BeatDto['id'][] = ['hook', 'problem', 'turn', 'close'];
-      let beats: BeatDto[] = beatOrder.map((id, idx) => {
-        const found =
-          (parsed.beats || []).find((b: any) => b?.id === id) || parsed.beats?.[idx] || {};
-        return normalizeBeat(found, id);
-      });
-
-      let totalWords = beats.reduce((sum, b) => sum + countWords(b.subtitles), 0);
-      let missing = findMissingExpressions(beats, expressions);
-
-      if (missing.length > 0 || totalWords < 60 || totalWords > 70) {
-        const repairNote = `
-CORRECTION NEEDED ON PREVIOUS DRAFT:
-- Current draft total subtitle words: ${totalWords} (MUST be strictly between 60 and 70 words!).
-- Missing verbatim expressions: ${missing.length > 0 ? missing.map((m) => `"${m}"`).join(', ') : 'None'}.
-Please rewrite the 4 beats cleanly so ALL expressions appear verbatim AND total "subtitles" words equal 63-67 words.`;
-
-        try {
-          const repairResp = await generateStructuredJson(ai, buildPrompt(repairNote), {
-            systemInstruction:
-              'Strictly enforce 60-70 total words across the 4 subtitles fields and exact verbatim inclusion of every expression.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                beats: {
-                  type: Type.ARRAY,
-                  items: beatSchema,
-                },
-              },
-              required: ['beats'],
-            },
-          });
-          const repairedParsed = JSON.parse((repairResp.text ?? '{"beats":[]}').trim());
-          beats = beatOrder.map((id, idx) => {
-            const found =
-              (repairedParsed.beats || []).find((b: any) => b?.id === id) ||
-              repairedParsed.beats?.[idx] ||
-              {};
-            return normalizeBeat(found, id);
-          });
-          totalWords = beats.reduce((sum, b) => sum + countWords(b.subtitles), 0);
-          missing = findMissingExpressions(beats, expressions);
-        } catch (repairErr) {
-          console.warn('Repair pass skipped due to model limit/error; returning initial Gemini storyboard:', (repairErr as any)?.message || repairErr);
-        }
-      }
-
-      return res.json({ beats, totalWords, missingExpressions: missing });
-    } catch (err: any) {
-      console.error('Error in /api/storyboard/generate:', err);
-      return res.status(getHttpStatusForError(err)).json({
-        error: formatFriendlyError(err, 'Failed to generate storyboard.'),
-      });
-    }
+  app.post('/api/storyboard/generate', (_req, res) => {
+    const beats = FIXED_SERVER_BEATS.map((b) => ({
+      ...b,
+      usedExpressions: [...b.usedExpressions],
+      visualCue: { ...b.visualCue },
+    }));
+    return res.json({ beats, totalWords: 64, missingExpressions: [] });
   });
 
-  app.post('/api/storyboard/regenerate-beat', async (req, res) => {
-    try {
-      const { beatId, expressions, scene, allBeats } = req.body as {
-        beatId: BeatDto['id'];
-        expressions: ExpressionInput[];
-        scene: SceneInput;
-        allBeats: BeatDto[];
-      };
-
-      if (!beatId || !BEAT_META[beatId]) {
-        return res.status(400).json({ error: 'Invalid beatId.' });
-      }
-
-      const ai = getAiClient();
-      const otherBeats = allBeats.filter((b) => b.id !== beatId);
-      const otherWords = otherBeats.reduce((sum, b) => sum + countWords(b.subtitles), 0);
-      const targetBeatWords = Math.max(10, Math.min(22, 65 - otherWords));
-      const minBeatWords = Math.max(8, 60 - otherWords);
-      const maxBeatWords = Math.max(minBeatWords + 2, 70 - otherWords);
-
-      const otherCombined = otherBeats.map((b) => b.subtitles).join('\n');
-      const mustIncludeExpressions = expressions
-        .map((e) => e.expression.trim())
-        .filter((expr) => expr.length > 0 && !containsExact(otherCombined, expr));
-
-      const meta = BEAT_META[beatId];
-      const contextText = allBeats
-        .map(
-          (b) =>
-            `[${b.timeRange} ${b.label}] Scene: ${b.sceneDescription} | Subtitles: "${b.subtitles}"`,
-        )
-        .join('\n');
-
-      const prompt = `
-Regenerate ONLY the "${meta.label}" (${meta.timeRange}) beat for this 30-second animated short film.
-
-SCENE SETTINGS:
-- Place: ${scene.place}
-- Characters: ${scene.characters} (Main character: ${scene.protagonistName}, wearing ${scene.outfitDescription})
-- Situation: ${scene.situation}
-- Visual Style: ${scene.style}
-
-FULL STORYBOARD CONTEXT:
-${contextText}
-
-REQUIREMENTS FOR THIS BEAT ("${beatId}"):
-1. Must fit seamlessly between the surrounding beats with consistent characters, outfits, and tone.
-2. MUST include these exact expressions verbatim (exact spelling and punctuation) inside both "englishLines" and "subtitles":
-   ${mustIncludeExpressions.length > 0 ? mustIncludeExpressions.map((e) => `"${e}"`).join(', ') : '(Ensure it naturally bridges the story; no missing expressions required)'}
-3. "subtitles" MUST be between ${minBeatWords} and ${maxBeatWords} words (aim for ~${targetBeatWords} words) so the entire 4-beat film stays within 60-70 words.
-4. "subtitles" must contain ONLY clean spoken English words (no speaker prefixes, no stage directions in parentheses).
-5. "koreanTranslation" MUST be a complete, natural Korean translation of EVERY sentence in "subtitles" (not just a single keyword).
-6. Family-friendly, no real people, celebrities, movie characters, or brand logos.
-`;
-
-      const response = await generateStructuredJson(ai, prompt, {
-        systemInstruction:
-          'You are rewriting one beat of a 30-second English-learning animated short film. Keep exact verbatim expressions and strict word count.',
-        responseMimeType: 'application/json',
-        responseSchema: beatSchema,
-      });
-
-      const raw = JSON.parse((response.text ?? '{}').trim());
-      const updatedBeat = normalizeBeat(raw, beatId);
-
-      return res.json({ beat: updatedBeat });
-    } catch (err: any) {
-      console.error('Error in /api/storyboard/regenerate-beat:', err);
-      return res.status(getHttpStatusForError(err)).json({
-        error: formatFriendlyError(err, 'Failed to regenerate beat.'),
-      });
+  app.post('/api/storyboard/regenerate-beat', (req, res) => {
+    const { beatId } = req.body as { beatId: BeatDto['id'] };
+    const found = FIXED_SERVER_BEATS.find((b) => b.id === beatId);
+    if (!found) {
+      return res.status(400).json({ error: 'Invalid beatId.' });
     }
+    return res.json({
+      beat: {
+        ...found,
+        usedExpressions: [...found.usedExpressions],
+        visualCue: { ...found.visualCue },
+      },
+    });
   });
 
   app.post('/api/storyboard/translate-korean', async (req, res) => {
