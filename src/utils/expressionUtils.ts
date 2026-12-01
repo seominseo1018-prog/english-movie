@@ -21,10 +21,9 @@ export function stripSpeakerLabels(lines: string): string {
 export function containsExactExpression(text: string, expression: string): boolean {
   const target = expression.trim();
   if (!target) return false;
-  if (text.includes(target)) return true;
-  // Also tolerate curly vs straight apostrophe differences if any, while preferring exact
-  const normText = text.replace(/[’‘]/g, "'");
-  const normTarget = target.replace(/[’‘]/g, "'");
+  // Case-insensitive match while also tolerating curly vs straight apostrophes
+  const normText = text.replace(/[’‘]/g, "'").toLowerCase();
+  const normTarget = target.replace(/[’‘]/g, "'").toLowerCase();
   return normText.includes(normTarget);
 }
 
@@ -58,6 +57,10 @@ export interface TextSegment {
   expression?: ExpressionItem;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function segmentTextWithExpressions(
   text: string,
   expressions: ExpressionItem[],
@@ -76,18 +79,21 @@ export function segmentTextWithExpressions(
   for (const item of active) {
     const rawTarget = item.expression.trim();
     const normTarget = rawTarget.replace(/[’‘]/g, "'");
-    let searchIdx = 0;
-    while (searchIdx < normalizedSource.length) {
-      const foundIdx = normalizedSource.indexOf(normTarget, searchIdx);
-      if (foundIdx === -1) break;
-      const endIdx = foundIdx + normTarget.length;
+    if (!normTarget) continue;
+    const regex = new RegExp(escapeRegExp(normTarget), 'gi');
+    let found: RegExpExecArray | null;
+    while ((found = regex.exec(normalizedSource)) !== null) {
+      const foundIdx = found.index;
+      const endIdx = foundIdx + found[0].length;
       const overlaps = matches.some(
         (m) => !(endIdx <= m.start || foundIdx >= m.end),
       );
       if (!overlaps) {
         matches.push({ start: foundIdx, end: endIdx, item });
       }
-      searchIdx = endIdx;
+      if (found[0].length === 0) {
+        regex.lastIndex += 1;
+      }
     }
   }
 

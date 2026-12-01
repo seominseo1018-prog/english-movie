@@ -422,8 +422,10 @@ function countWords(text: string): number {
 function containsExact(text: string, expression: string): boolean {
   const t = expression.trim();
   if (!t) return true;
-  if (text.includes(t)) return true;
-  return text.replace(/[’‘]/g, "'").includes(t.replace(/[’‘]/g, "'"));
+  return text
+    .replace(/[’‘]/g, "'")
+    .toLowerCase()
+    .includes(t.replace(/[’‘]/g, "'").toLowerCase());
 }
 
 function findMissingExpressions(beats: BeatDto[], expressions: ExpressionInput[]): string[] {

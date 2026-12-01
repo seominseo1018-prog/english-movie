@@ -73,7 +73,7 @@ export function StoryboardStep({
       {/* Expression Coverage Line */}
       <div className="rounded-2xl border border-[#E6E2D8] bg-white p-4 sm:p-5 space-y-2">
         <div className="text-sm font-semibold text-[#52606D]">
-          Expression check (verbatim match)
+          Expression check (case-insensitive match)
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-base">
           {validExpressions.map((expr) => {
